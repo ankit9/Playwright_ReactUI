@@ -58,4 +58,14 @@ describe('runner API authentication', () => {
     await expect(api('/api/state')).rejects.toThrow('Runner session token is missing');
     await expect(api('/api/state')).resolves.toEqual({ ok: true });
   });
+
+  it('identifies a missing session page and allows recovery after fixing the proxy', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(json({ detail: 'Not Found' }, 404))
+      .mockResolvedValueOnce(session('recovered'))
+      .mockResolvedValueOnce(json({ rows: [] }));
+    const api = createApi(fetcher);
+    await expect(api('/api/state')).rejects.toThrow('Set RUNNER_SESSION_URL to the Flask runner URL');
+    await expect(api('/api/state')).resolves.toEqual({ rows: [] });
+  });
 });

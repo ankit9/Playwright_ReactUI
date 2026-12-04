@@ -17,7 +17,9 @@ export function createApi(fetcher: typeof fetch = (...args) => fetch(...args)) {
       tokenPromise = (async () => {
         const response = await fetcher('/runner-session', { cache: 'no-store' });
         if (!response.ok) {
-          throw new Error('Cannot connect to the runner. Start the Flask backend on port 8765 and retry.');
+          throw new Error(response.status === 404
+            ? 'Runner session page not found. Set RUNNER_SESSION_URL to the Flask runner URL, not the FastAPI URL, and restart Vite.'
+            : `Cannot load the runner session (HTTP ${response.status}). Start the Flask runner at RUNNER_SESSION_URL (default http://127.0.0.1:8765) and retry.`);
         }
         const html = new DOMParser().parseFromString(await response.text(), 'text/html');
         const token = html.querySelector<HTMLMetaElement>('meta[name="runner-token"]')?.content;
@@ -58,8 +60,9 @@ export function createApi(fetcher: typeof fetch = (...args) => fetch(...args)) {
       let message = `Request failed (${response.status}).`;
       if (response.headers.get('content-type')?.includes('application/json')) {
         const data: unknown = JSON.parse(text);
-        if (typeof data === 'object' && data !== null && 'error' in data && typeof data.error === 'string') {
-          message = data.error;
+        if (typeof data === 'object' && data !== null) {
+          if ('error' in data && typeof data.error === 'string' && data.error) message = data.error;
+          else if ('detail' in data && typeof data.detail === 'string' && data.detail) message = data.detail;
         }
       }
       if (response.status === 502 || response.status === 500 && !text) {

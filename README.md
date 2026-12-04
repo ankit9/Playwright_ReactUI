@@ -27,10 +27,22 @@ Use Node.js 22 LTS (22.13 or newer) or a current supported LTS release.
 
 3. Open **http://127.0.0.1:5173**.
 
-The backend defaults to **http://127.0.0.1:8765**. To use another local port,
-copy `.env.example` to `.env`, edit `RUNNER_BACKEND_URL`, and restart Vite.
-Vite's development and preview servers proxy `/api/*` to that backend.
-`/runner-session` proxies the original backend page so the frontend can obtain
+Set `RUNNER_BACKEND_URL` in `.env` to the local API server.
+For the FastAPI proxy, use:
+
+```dotenv
+RUNNER_BACKEND_URL=http://127.0.0.1:8000
+RUNNER_SESSION_URL=http://127.0.0.1:8765
+```
+
+Both the FastAPI proxy and the Flask runner must be running. FastAPI forwards
+API requests to Flask; it does not replace the runner. Its `RUNNER_URL` must
+point to the same Flask instance as `RUNNER_SESSION_URL`.
+To connect directly to Flask, set both URLs to `http://127.0.0.1:8765`.
+Restart Vite after changing environment settings.
+Vite's development and preview servers proxy `/api/*` to `RUNNER_BACKEND_URL`.
+`/runner-session` proxies the Flask page at `RUNNER_SESSION_URL` (default
+`http://127.0.0.1:8765`) so the frontend can obtain
 the existing per-process `runner-token`; API requests send `X-Runner-Token`.
 A rejected token is refreshed once after a backend restart. Tokens are held
 in memory, never committed or stored in browser storage.
