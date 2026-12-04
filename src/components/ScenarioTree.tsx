@@ -1,0 +1,59 @@
+import { Link } from 'react-router-dom';
+import type { ReactNode } from 'react';
+import type { Scenario, ScenarioRun } from '../types';
+import { ChevronRight, Folder, History } from 'lucide-react';
+import { Badge, Checkbox, EmptyState } from './UI';
+import { formatTime, groupScenarios, runElapsed } from '../lib/format';
+
+interface SelectionProps {
+  rows: Scenario[];
+  selected: Set<number>;
+  onToggle?: (rows: Scenario[], checked: boolean) => void;
+  readOnly?: boolean;
+  disabled?: boolean;
+}
+
+function Group({ label, rows, selected, onToggle, readOnly, disabled, children }: SelectionProps & { label: string; children: ReactNode }) {
+  const count = rows.filter((row) => selected.has(row.Id)).length;
+  return <details open className="scenario-group">
+    <summary className="flex cursor-pointer items-center gap-3 bg-slate-50/80 px-5 py-3">
+      <ChevronRight className="group-chevron text-slate-400" size={14} />
+      <span onClick={(event) => event.stopPropagation()}>
+        <Checkbox aria-label={`Select group ${label}`} checked={count === rows.length && !!count} indeterminate={count > 0 && count < rows.length}
+          disabled={readOnly || disabled} onChange={(event) => onToggle?.(rows, event.target.checked)} />
+      </span>
+      <Folder size={15} className="text-indigo-400" /><span className="text-xs font-semibold text-slate-700">{label}</span>
+      <span className="ml-auto rounded bg-white px-2 py-0.5 text-[10px] text-slate-400">{rows.length}</span>
+    </summary>
+    {children}
+  </details>;
+}
+
+export default function ScenarioTree({ rows, selected, onToggle, runs = [], readOnly = false, disabled = false, query = '' }: SelectionProps & { runs?: ScenarioRun[]; query?: string }) {
+  const visible = rows.filter((row) => `${row.Priority} ${row.Module} ${row.ScenarioName} ${row.ScenarioId}`.toLowerCase().includes(query.toLowerCase()));
+  const latest = new Map(runs.map((run) => [run.ScenariosId, run]));
+  if (!visible.length) return <EmptyState title="No scenarios to display" description={query ? 'Try a different search. Hidden selections are preserved.' : 'Add scenarios in the scenario library, then refresh.'} />;
+  return <div>{[...groupScenarios(visible)].map(([priority, modules]) => <Group key={priority} label={priority}
+    rows={[...modules.values()].flat()} selected={selected} onToggle={onToggle} readOnly={readOnly} disabled={disabled}>
+    <div className="ml-5 border-l border-slate-100">
+      {[...modules].map(([module, scenarios]) => <Group key={module} label={module} rows={scenarios} selected={selected} onToggle={onToggle} readOnly={readOnly} disabled={disabled}>
+        {scenarios.map((row) => {
+          const run = latest.get(row.Id);
+          return <div key={row.Id} className="border-t border-slate-100 px-5 py-4">
+            <div className="flex flex-wrap items-center gap-3">
+              <Checkbox aria-label={`Select ${row.ScenarioName}`} checked={selected.has(row.Id)} disabled={readOnly || disabled} onChange={(event) => onToggle?.([row], event.target.checked)} />
+              <div className="min-w-36 flex-1"><div className="text-xs font-medium text-slate-700" title={row.PlaywrightExecutionCommand || undefined}>{row.ScenarioName}</div><p className="mt-1 text-[10px] text-slate-400">{row.ScenarioId}</p></div>
+              {readOnly ? <p className="max-w-lg flex-1 text-xs leading-5 text-slate-500">{row.ScenarioDescription || 'No description'}</p> : <>
+                <Badge status={run?.Status} />
+                <div className="hidden text-[10px] leading-5 text-slate-400 xl:block"><div>Start: {formatTime(run?.StartTime)}</div><div>End: {formatTime(run?.EndTime)}</div></div>
+                <span className="font-mono text-xs text-slate-400">{run ? runElapsed(run) : '-'}</span>
+                <Link to={`/history?scenariosId=${row.Id}`} aria-label={`History of ${row.ScenarioName}`} className="text-slate-400 hover:text-indigo-600"><History size={16} /></Link>
+              </>}
+            </div>
+            {!readOnly && run?.Outputpreview && <details className="mt-3 ml-6"><summary className="cursor-pointer text-xs font-medium text-indigo-600">View output</summary><pre className="output mt-3">{run.Outputpreview}</pre></details>}
+          </div>;
+        })}
+      </Group>)}
+    </div>
+  </Group>)}</div>;
+}
