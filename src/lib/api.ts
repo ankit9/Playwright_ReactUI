@@ -9,53 +9,38 @@ export function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-export function createApi(fetcher: typeof fetch = (...args) => fetch(...args)) {
-  let tokenPromise: Promise<string> | undefined;
+let accessToken: string | null = null;
+let expireSession: (() => void) | undefined;
 
-  function getToken() {
-    if (!tokenPromise) {
-      tokenPromise = (async () => {
-        const response = await fetcher('/runner-session', { cache: 'no-store' });
-        if (!response.ok) {
-          throw new Error(response.status === 404
-            ? 'Runner session page not found. Set RUNNER_SESSION_URL to the Flask runner URL, not the FastAPI URL, and restart Vite.'
-            : `Cannot load the runner session (HTTP ${response.status}). Start the Flask runner at RUNNER_SESSION_URL (default http://127.0.0.1:8765) and retry.`);
-        }
-        const html = new DOMParser().parseFromString(await response.text(), 'text/html');
-        const token = html.querySelector<HTMLMetaElement>('meta[name="runner-token"]')?.content;
-        if (!token) throw new Error('Runner session token is missing. Check the backend URL.');
-        return token;
-      })().catch((error) => {
-        tokenPromise = undefined;
-        throw error;
-      });
-    }
-    return tokenPromise;
-  }
+export function configureApiAuth(token: string | null, onExpired?: () => void) {
+  accessToken = token;
+  expireSession = onExpired;
+}
 
-  function request(path: string, options: RequestOptions & { blob: true }, retry?: boolean): Promise<Blob>;
-  function request<T = unknown>(path: string, options?: RequestOptions & { blob?: false }, retry?: boolean): Promise<T>;
-  async function request(path: string, { method = 'GET', body, signal, blob = false }: RequestOptions = {}, retry = true): Promise<unknown> {
-    const token = await getToken();
+export function createApi(
+  fetcher: typeof fetch = (...args) => fetch(...args),
+  getAccessToken: () => string | null = () => accessToken,
+  onUnauthorized: () => void = () => expireSession?.(),
+) {
+
+  function request(path: string, options: RequestOptions & { blob: true }): Promise<Blob>;
+  function request<T = unknown>(path: string, options?: RequestOptions & { blob?: false }): Promise<T>;
+  async function request(path: string, { method = 'GET', body, signal, blob = false }: RequestOptions = {}): Promise<unknown> {
+    const token = getAccessToken();
+    if (!token) throw new Error('Sign in before accessing the workspace.');
     const isForm = body instanceof FormData;
     const response = await fetcher(path, {
       method,
       signal,
       cache: 'no-store',
       headers: {
-        'X-Runner-Token': token,
+        Authorization: `Bearer ${token}`,
         ...(body !== undefined && !isForm ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(body !== undefined ? { body: isForm ? body : JSON.stringify(body) } : {}),
     });
-    // A backend restart invalidates its per-process token before any API handler runs.
-    if (response.status === 403 && retry) {
-      tokenPromise = undefined;
-      return blob
-        ? request(path, { method, body, signal, blob: true }, false)
-        : request(path, { method, body, signal }, false);
-    }
     if (!response.ok) {
+      if (response.status === 401 && getAccessToken() === token) onUnauthorized();
       const text = await response.text();
       let message = `Request failed (${response.status}).`;
       if (response.headers.get('content-type')?.includes('application/json')) {
@@ -66,7 +51,7 @@ export function createApi(fetcher: typeof fetch = (...args) => fetch(...args)) {
         }
       }
       if (response.status === 502 || response.status === 500 && !text) {
-        message += ' Check that the local Flask backend is running.';
+        message += ' Check FastAPI and its private command runner.';
       }
       throw new Error(message);
     }

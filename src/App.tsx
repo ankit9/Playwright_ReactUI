@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation } from 'react-router-dom';
-import { Activity, ArrowUpRight, Boxes, ChevronRight, CircleHelp, FileSpreadsheet, FlaskConical, History, LayoutDashboard, ListChecks, Menu, ScrollText, ShieldCheck, Square, X } from 'lucide-react';
+import { Activity, ArrowUpRight, Boxes, ChevronRight, CircleHelp, FileSpreadsheet, FlaskConical, History, LayoutDashboard, ListChecks, LogOut, Menu, ScrollText, ShieldCheck, Square, UserPlus, X } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useRunner } from './state/RunnerContext';
 import { Button, ErrorBanner } from './components/UI';
@@ -9,6 +9,8 @@ import Commands from './pages/Commands';
 import Scenarios from './pages/Scenarios';
 import ScenarioRun from './pages/ScenarioRun';
 import { Batches, HistoryPage, Logs } from './pages/Execution';
+import { useAuth } from './state/AuthContext';
+import Users from './pages/Users';
 
 const navigation: [string, string, LucideIcon][] = [
   ['/', 'Dashboard', LayoutDashboard],
@@ -23,8 +25,11 @@ const navigation: [string, string, LucideIcon][] = [
 export default function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const { state, connected, error, setError, busy, action } = useRunner();
+  const { session, logout, sessionError } = useAuth();
+  const user = session?.user;
+  const items = user?.role === 'Admin' ? [...navigation, ['/users', 'Create account', UserPlus] as [string, string, LucideIcon]] : navigation;
   const { pathname } = useLocation();
-  const current = navigation.find(([path]) => path === pathname)?.[1] || 'Workspace';
+  const current = items.find(([path]) => path === pathname)?.[1] || 'Workspace';
 
   return <div className="min-h-screen bg-[#f7f8fc]">
     {menuOpen && <button className="fixed inset-0 z-30 bg-slate-950/50 lg:hidden" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
@@ -36,7 +41,7 @@ export default function App() {
       </Link>
       <div className="px-6 pb-3 text-[10px] font-semibold tracking-[0.17em] text-slate-500 uppercase">Workspace</div>
       <nav aria-label="Main navigation" className="space-y-1 px-3">
-        {navigation.map(([path, label, Icon]) => <NavLink key={path} to={path} end={path === '/'} onClick={() => setMenuOpen(false)}
+        {items.map(([path, label, Icon]) => <NavLink key={path} to={path} end={path === '/'} onClick={() => setMenuOpen(false)}
           className={({ isActive }) => `nav-link ${isActive ? 'nav-active' : ''}`}>
           <Icon size={18} strokeWidth={1.7} /><span>{label}</span>
           {path === '/excel' && state && <span className="ml-auto rounded bg-white/10 px-2 py-0.5 text-[10px]">{state.rows.length}</span>}
@@ -52,9 +57,9 @@ export default function App() {
           <CircleHelp size={16} /> Playwright documentation <ArrowUpRight size={13} className="ml-auto" />
         </a>
         <div className="mt-5 flex items-center gap-3 border-t border-slate-800 px-2 pt-5">
-          <div className="flex size-8 items-center justify-center rounded-full bg-slate-800 text-xs font-semibold text-slate-300">LW</div>
-          <div><p className="text-xs font-medium text-slate-200">Local workspace</p><p className="mt-0.5 text-[10px] text-slate-500">Single-user environment</p></div>
-          <span className={`ml-auto size-2 rounded-full ${connected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-slate-800 text-xs font-semibold text-slate-300">{user?.first_name.charAt(0)}{user?.last_name.charAt(0)}</div>
+          <div className="min-w-0"><p className="truncate text-xs font-medium text-slate-200" title={user?.email}>{user?.first_name} {user?.last_name}</p><p className="mt-0.5 text-[10px] text-indigo-300">{user?.role}</p></div>
+          <button type="button" className="ml-auto text-slate-400 hover:text-white" onClick={logout} aria-label="Sign out"><LogOut size={17} /></button>
         </div>
       </div>
     </aside>
@@ -76,6 +81,7 @@ export default function App() {
       </header>
       <main id="main-content" className="mx-auto max-w-[1600px] px-5 py-8 sm:px-9">
         <ErrorBanner message={error} onDismiss={() => setError('')} />
+        <ErrorBanner message={sessionError} />
         {state?.running && <div className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200 bg-indigo-50 p-4 text-sm text-indigo-800" role="status">
           <span className="flex items-center gap-2"><Activity size={18} />{state.stopping ? 'Stopping execution...' : 'Execution in progress. Completed commands will not be undone.'}</span>
           <Button icon={Square} variant="danger" disabled={busy || state.stopping} onClick={() => action('/api/stop')}>Stop execution</Button>
@@ -88,6 +94,7 @@ export default function App() {
           <Route path="/batches" element={<Batches />} />
           <Route path="/history" element={<HistoryPage />} />
           <Route path="/logs" element={<Logs />} />
+          <Route path="/users" element={<Users />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         <footer className="mt-9 flex flex-wrap justify-between gap-2 border-t border-slate-200/80 pt-5 text-[11px] text-slate-400">

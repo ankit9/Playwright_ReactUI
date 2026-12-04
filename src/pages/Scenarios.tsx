@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowRight, Pencil, Plus, Trash2 } from 'lucide-react';
 import { useResource } from '../hooks/useResource';
 import { useRunner } from '../state/RunnerContext';
+import { useAuth } from '../state/AuthContext';
 import { api } from '../lib/api';
 import type { Scenario, ScenariosResponse, UploadResponse } from '../types';
 import { Button, Checkbox, ConfirmDialog, ErrorBanner, PageHeading, RefreshButton, SearchInput, Table } from '../components/UI';
@@ -12,8 +13,9 @@ import UploadButton from '../components/UploadButton';
 export default function Scenarios() {
   const { data, error, loading, reload } = useResource<ScenariosResponse>('/api/scenarios');
   const { disabled, busy, action, perform, setError, error: actionError } = useRunner();
+  const { session } = useAuth();
   const navigate = useNavigate();
-  const [actor, setActor] = useState('');
+  const actor = session?.user.email ?? '';
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState(new Set<number>());
   const [editor, setEditor] = useState<Partial<Scenario> | null>(null);
@@ -27,7 +29,7 @@ export default function Scenarios() {
 
   function requireActor() {
     if (actor.trim()) return true;
-    setError('Enter your name before changing SQL scenarios.');
+    setError('Sign in again before changing SQL scenarios.');
     return false;
   }
   function toggle(ids: number[], checked: boolean) {
@@ -52,8 +54,8 @@ export default function Scenarios() {
     <ErrorBanner message={error} />
     {notice && <p role="status" className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">{notice}</p>}
     <div className="panel mb-5 flex flex-wrap items-center justify-between gap-4 p-5">
-      <div><h2 className="text-sm font-semibold">Database changes</h2><p className="mt-1 text-xs text-slate-400">Your name is recorded with additions, edits, uploads, and soft-deletes. It is not authentication.</p></div>
-      <label className="min-w-52 text-xs font-medium text-slate-500">Your name<input className="input mt-1" value={actor} onChange={(event) => setActor(event.target.value)} placeholder="Enter your name" autoComplete="off" /></label>
+      <div><h2 className="text-sm font-semibold">Database changes</h2><p className="mt-1 text-xs text-slate-400">Your signed-in email is recorded with additions, edits, uploads, and soft-deletes.</p></div>
+      <div className="min-w-52 text-xs font-medium text-slate-500">Email<p className="mt-1 text-sm text-slate-700">{actor}</p></div>
     </div>
     <div className="panel">
       <div className="toolbar"><SearchInput value={query} onChange={setQuery} />
@@ -102,6 +104,7 @@ export default function Scenarios() {
       if (await action(editor.Id ? `/api/scenarios/${editor.Id}` : '/api/scenarios', editor.Id ? 'PUT' : 'POST', { ...values, scenario_name: name, actor: actor.trim() })) await afterSave();
     }} />}
     {deleting && <ConfirmDialog title="Soft-delete scenarios?" description={`${selectedRows.length} scenario(s) will be removed from the active library. Existing run history is retained.`} destructive busy={busy} error={actionError} onClose={() => setDeleting(false)} onConfirm={async () => {
+      if (!requireActor()) return;
       if (await action('/api/scenarios/delete', 'POST', { ids: selectedRows.map((row) => row.Id), actor: actor.trim() })) await afterSave();
     }} />}
   </>;

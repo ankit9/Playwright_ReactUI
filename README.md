@@ -1,21 +1,25 @@
 # Playwright React UI
 
-A strict TypeScript + React + Vite + Tailwind CSS frontend for the existing local **Playwright_ui**
-Flask command runner. Uses React Router, Fetch, functional components, props,
-state, effects, context, and reusable hooks. No backend files are changed.
+A strict TypeScript + React + Vite + Tailwind CSS frontend for the standalone
+**Playwright_APIs** FastAPI command runner. Uses React Router, Fetch, functional components, props,
+state, effects, context, and reusable hooks. Authentication also uses the
+FastAPI backend's `/api/auth/me` profile endpoint.
 
 ## Run on Windows
 
 Use Node.js 22 LTS (22.13 or newer) or a current supported LTS release.
 
-1. Start the existing Flask application in a separate PowerShell terminal:
+1. Configure SQL Server and JWT authentication in the backend, install its
+   requirements, and start FastAPI in a separate PowerShell terminal:
 
    ```powershell
-   Set-Location C:\AI\Python\Playwright_ui
-   .\.venv\Scripts\python.exe web_app.py
+   Set-Location C:\AI\Python\Playwright_APIs
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   .\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
    ```
 
-   If it is already running on port 8765, leave it running.
+   If an older API process is already listening on 8000, restart it to load the
+   standalone implementation. No Flask process is needed.
 
 2. Start this frontend:
 
@@ -28,32 +32,45 @@ Use Node.js 22 LTS (22.13 or newer) or a current supported LTS release.
 3. Open **http://127.0.0.1:5173**.
 
 Set `RUNNER_BACKEND_URL` in `.env` to the local API server.
-For the FastAPI proxy, use:
+Use:
 
 ```dotenv
 RUNNER_BACKEND_URL=http://127.0.0.1:8000
-RUNNER_SESSION_URL=http://127.0.0.1:8765
 ```
 
-Both the FastAPI proxy and the Flask runner must be running. FastAPI forwards
-API requests to Flask; it does not replace the runner. Its `RUNNER_URL` must
-point to the same Flask instance as `RUNNER_SESSION_URL`.
-To connect directly to Flask, set both URLs to `http://127.0.0.1:8765`.
+Only React on 5173 and FastAPI on 8000 must be running. FastAPI executes commands
+and handles Excel, scenarios, runs, and batches directly.
 Restart Vite after changing environment settings.
 Vite's development and preview servers proxy `/api/*` to `RUNNER_BACKEND_URL`.
-`/runner-session` proxies the Flask page at `RUNNER_SESSION_URL` (default
-`http://127.0.0.1:8765`) so the frontend can obtain
-the existing per-process `runner-token`; API requests send `X-Runner-Token`.
-A rejected token is refreshed once after a backend restart. Tokens are held
-in memory, never committed or stored in browser storage.
+The browser sends only `Authorization: Bearer <JWT>`. It does not contact a
+separate runner session page.
+JWTs are held in memory, never committed or stored in browser storage.
+Seeing `http://127.0.0.1:5173/api/scenario-batches` in browser DevTools is correct:
+Vite forwards that request to `http://127.0.0.1:8000/api/scenario-batches`.
 
 ## Screens
+
+- **Login / Register:** `/login` and `/register` use the FastAPI Auth APIs.
+  Registration always creates a User; both roles sign in with email/password.
+  The verified profile comes from `GET /api/auth/me`.
+- **Create account:** Admin-only navigation at `/users` creates either role using
+  `POST /api/users` with a JWT bearer token. Backend authorization is authoritative.
+  The initial administrator must already exist in the backend database.
+
+The workspace requires login. JWTs and passwords remain in memory; refreshing
+the page requires signing in again. Sign out clears the session and stops UI
+polling (it does not stop commands already running). Profiles are rechecked every
+minute; expired or inactive sessions return to login. FastAPI checks JWT validity
+and current active database identity on every runner request. Both active roles
+can use the runner; account creation remains Admin-only. A 401 response clears
+the current session immediately, without replaying an execution request.
+Restart FastAPI to load the JWT-authenticated runner routes.
 
 - **Dashboard:** live command count, historical totals, success rate, recent logs,
   and navigation shortcuts. No fabricated data or demo metrics.
 - **Excel commands:** upload/replace workbook, export, add/edit commands, check
   rows, delete checked commands, run checked commands, and stop active execution.
-- **Scenarios:** SQL library, search, add/edit/soft-delete with actor name, scenario
+- **Scenarios:** SQL library, search, add/edit/soft-delete using the signed-in email, scenario
   workbook upload, and import selected scenarios into the Excel table.
 - **Scenario Run:** expandable Priority > Module > Scenario selection, latest
   status/timing/output, history links, and a read-only confirmation step.
@@ -63,10 +80,12 @@ in memory, never committed or stored in browser storage.
 - **Execution logs:** success/failure filters, search, command/output detail,
   and live output.
 
-SQL-backed screens require the original backend's SQL Server configuration,
-ODBC driver, and database migrations. SQL failures are displayed rather than
-replaced with sample data. The existing workbook formats and server-side
-validation remain unchanged. The backend remains the source of truth for
+SQL-backed screens require FastAPI's SQL Server configuration, ODBC driver,
+and existing Login, Scenarios, ScenariosRun, and ScenariosBatch tables.
+SQL failures are displayed rather than replaced with sample data. Workbooks
+use the documented scenario/command columns, reject formulas, and are limited
+to 10 MiB uploads. Consult the backend README for validation and configuration.
+The backend remains the source of truth for
 selection and command execution; refreshing the frontend does not clear it.
 
 ## Validation and production preview
@@ -81,17 +100,21 @@ npm run preview
 
 Preview runs at **http://127.0.0.1:4173** and uses the same local proxy.
 The static `dist` build alone cannot reach the backend: a deployment server must
-implement the same `/api/*` and `/runner-session` proxy routes and SPA history
+implement the same `/api/*` proxy routes and SPA history
 fallback, or serve the application alongside the backend with equivalent routing.
 Do not expose either server publicly. Both Vite servers bind only to loopback.
 
 ## Safety and persistence
 
 This is a local, single-user command-execution application, not a hosted service.
-Only run commands you trust. The UI shares the original backend's in-memory
-table and batch with other open tabs; do not treat it as an isolated runner.
-Export Excel rows before shutting down the backend. Logs and SQL history follow
-the original backend's persistence rules. Stop ends the current command and
+Only run commands you trust. The UI shares FastAPI's in-memory
+table and batch with all signed-in users and other open tabs; do not treat it as
+an isolated runner. Run one backend worker, without auto-reload during execution.
+Set backend `COMMAND_RUNNER_WORKING_DIRECTORY` to the project containing the
+tools your commands need. The default is the API project directory.
+Export Excel rows before shutting down the backend. Command logs persist in the
+backend's new `command_runner.jsonl`; old external logs are not migrated.
+SQL history persists in the existing database. Stop ends the current command and
 skips remaining checked tasks; completed work is not undone.
 
 `src/components` contains reusable presentational components, `src/pages` routed

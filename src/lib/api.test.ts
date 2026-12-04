@@ -1,71 +1,62 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createApi } from './api';
 
-const session = (token: string) => new Response(`<meta name="runner-token" content="${token}">`);
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 
-describe('runner API authentication', () => {
-  it('shares the token bootstrap and sends JSON requests with the runner token', async () => {
+describe('JWT runner API client', () => {
+  it('sends the login JWT directly without any session-page requests', async () => {
     const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(session('test-token'))
       .mockResolvedValueOnce(json({ rows: [] }))
       .mockResolvedValueOnce(json({ ok: true }));
-    const api = createApi(fetcher);
+    const api = createApi(fetcher, () => 'test-jwt');
     await api('/api/state');
     await api('/api/rows', { method: 'POST', body: { name: 'Test' } });
-    expect(fetcher).toHaveBeenCalledTimes(3);
+    expect(fetcher).toHaveBeenCalledTimes(2);
     expect(fetcher).toHaveBeenLastCalledWith('/api/rows', expect.objectContaining({
       method: 'POST',
-      headers: { 'X-Runner-Token': 'test-token', 'Content-Type': 'application/json' },
+      headers: { Authorization: 'Bearer test-jwt', 'Content-Type': 'application/json' },
       body: '{"name":"Test"}',
     }));
   });
 
-  it('refreshes a rejected process token only once and surfaces a second rejection', async () => {
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(session('old'))
-      .mockResolvedValueOnce(json({ error: 'Invalid browser token.' }, 403))
-      .mockResolvedValueOnce(session('new'))
-      .mockResolvedValueOnce(json({ error: 'Still rejected.' }, 403));
-    const api = createApi(fetcher);
-    await expect(api('/api/state')).rejects.toThrow('Still rejected.');
-    expect(fetcher).toHaveBeenCalledTimes(4);
-    expect(fetcher).toHaveBeenLastCalledWith('/api/state', expect.objectContaining({
-      headers: { 'X-Runner-Token': 'new' },
-    }));
+  it('rejects signed-out requests without contacting the backend', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    const api = createApi(fetcher, () => null);
+    await expect(api('/api/state')).rejects.toThrow('Sign in');
+    expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it('does not set a multipart Content-Type and preserves backend validation errors', async () => {
+  it('expires the current JWT session on 401 without replaying the request', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(json({ detail: 'Invalid or expired token' }, 401));
+    const expire = vi.fn();
+    const api = createApi(fetcher, () => 'expired-jwt', expire);
+    await expect(api('/api/run', { method: 'POST' })).rejects.toThrow('Invalid or expired token');
+    expect(expire).toHaveBeenCalledOnce();
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it('does not expire a new login when an older request returns 401', async () => {
+    let token = 'old-jwt';
+    const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => {
+      token = 'new-jwt';
+      return json({ detail: 'Expired' }, 401);
+    });
+    const expire = vi.fn();
+    const api = createApi(fetcher, () => token, expire);
+    await expect(api('/api/state')).rejects.toThrow('Expired');
+    expect(expire).not.toHaveBeenCalled();
+  });
+
+  it('preserves multipart uploads and backend validation errors', async () => {
     const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(session('token'))
       .mockResolvedValueOnce(json({ error: 'Missing required workbook headers.' }, 400));
-    const api = createApi(fetcher);
+    const api = createApi(fetcher, () => 'test-jwt');
     const body = new FormData();
     body.append('file', new File(['invalid'], 'commands.xlsx'));
     await expect(api('/api/upload', { method: 'POST', body })).rejects.toThrow('Missing required workbook headers.');
     expect(fetcher).toHaveBeenLastCalledWith('/api/upload', expect.objectContaining({
-      body, headers: { 'X-Runner-Token': 'token' },
+      body, headers: { Authorization: 'Bearer test-jwt' },
     }));
-  });
-
-  it('retries bootstrap after a missing token instead of caching a failed session', async () => {
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(new Response('<html>Wrong server</html>'))
-      .mockResolvedValueOnce(session('recovered'))
-      .mockResolvedValueOnce(json({ ok: true }));
-    const api = createApi(fetcher);
-    await expect(api('/api/state')).rejects.toThrow('Runner session token is missing');
-    await expect(api('/api/state')).resolves.toEqual({ ok: true });
-  });
-
-  it('identifies a missing session page and allows recovery after fixing the proxy', async () => {
-    const fetcher = vi.fn<typeof fetch>()
-      .mockResolvedValueOnce(json({ detail: 'Not Found' }, 404))
-      .mockResolvedValueOnce(session('recovered'))
-      .mockResolvedValueOnce(json({ rows: [] }));
-    const api = createApi(fetcher);
-    await expect(api('/api/state')).rejects.toThrow('Set RUNNER_SESSION_URL to the Flask runner URL');
-    await expect(api('/api/state')).resolves.toEqual({ rows: [] });
   });
 });
