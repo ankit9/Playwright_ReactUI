@@ -15,7 +15,7 @@ export default function ScenarioRun() {
   const [selectionError, setSelectionError] = useState('');
   const [confirmation, setConfirmation] = useState<Scenario[] | null>(null);
   const params = new URLSearchParams({ unpaged: 'true', sort, direction, search: confirmation ? '' : query });
-  const library = useResource<ScenarioRunPage>(`/api/scenario-run-list?${params}`, 2000);
+  const library = useResource<ScenarioRunPage>(`/api/scenario-run-list?${params}`);
   const rows = library.data?.scenarios || [];
   const selectedRows = [...selected.values()];
   const selectedIds = new Set(selected.keys());
