@@ -1,24 +1,37 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { History, Terminal } from 'lucide-react';
+import { ChevronRight, Download, History, Terminal } from 'lucide-react';
 import { useRunner } from '../state/RunnerContext';
 import { useResource } from '../hooks/useResource';
-import { errorMessage } from '../lib/api';
-import type { Batch, BatchResponse, BatchesResponse, LogEntry, RunsResponse, ScenarioRun } from '../types';
+import { downloadFile, errorMessage } from '../lib/api';
+import type { Batch, BatchPage, BatchResponse, HistoryResultPage, LogEntry, PageSize, ScenarioRun, SortDirection, SortField } from '../types';
 import { formatTime, runElapsed } from '../lib/format';
-import { Badge, Button, ErrorBanner, Modal, PageHeading, RefreshButton, SearchInput, Table } from '../components/UI';
+import { Badge, Button, ErrorBanner, Modal, PageHeading, Pagination, RefreshButton, SearchInput, SortHeader, Table } from '../components/UI';
+import type { SortOptions } from '../components/UI';
 
-function RunTable({ runs }: { runs: ScenarioRun[] }) {
+function RunTable({ runs, sorting }: { runs: ScenarioRun[]; sorting?: SortOptions }) {
   return <Table headers={['Run', 'Status', 'Start time', 'End time', 'Elapsed', 'Output', 'History']} empty={!runs.length}
+    sorting={sorting ? { ...sorting, fields: { 0: 'id', 1: 'status', 2: 'start', 3: 'end', 4: 'elapsed' } } : undefined}
     emptyTitle="No runs recorded" emptyDescription="Scenario run history will appear after a tracked execution.">
-    {runs.map((run) => <tr key={run.Id}>
+    {runs.map((run) => <RunRow key={run.Id} run={run} />)}
+  </Table>;
+}
+
+function RunRow({ run }: { run: ScenarioRun }) {
+  const [open, setOpen] = useState(false);
+  const outputId = useId();
+  return <>
+    <tr>
       <td className="font-medium">#{run.Id}</td><td><Badge status={run.Status} /></td>
       <td className="whitespace-nowrap text-xs">{formatTime(run.StartTime)}</td><td className="whitespace-nowrap text-xs">{formatTime(run.EndTime)}</td>
       <td className="font-mono text-xs">{runElapsed(run)}</td>
-      <td>{run.Outputpreview ? <details><summary className="cursor-pointer text-xs text-indigo-600">Show output</summary><pre className="output mt-3 max-w-lg">{run.Outputpreview}</pre></details> : '-'}</td>
+      <td>{run.Outputpreview ? <button type="button" className="text-xs text-indigo-600" aria-expanded={open}
+        aria-controls={open ? outputId : undefined} aria-label={`Toggle output of run ${run.Id}`}
+        onClick={() => setOpen(!open)}>{open ? 'Hide output' : 'Show output'}</button> : '-'}</td>
       <td>{run.ScenariosId != null ? <Link to={`/history?scenariosId=${run.ScenariosId}`} aria-label={`History of scenario ${run.ScenariosId}`} className="text-indigo-500"><History size={16} /></Link> : '-'}</td>
-    </tr>)}
-  </Table>;
+    </tr>
+    {open && run.Outputpreview && <tr><td colSpan={7}><pre id={outputId} className="output">{run.Outputpreview}</pre></td></tr>}
+  </>;
 }
 
 function BatchDetail({ id }: { id: number }) {
@@ -30,53 +43,101 @@ function BatchDetail({ id }: { id: number }) {
 }
 
 export function Batches() {
-  const { data, error, loading, reload } = useResource<BatchesResponse>('/api/scenario-batches', 3000);
   const [query, setQuery] = useState('');
-  const batches = (data?.batches || []).filter((batch) => `${batch.Id} ${batch.Status}`.toLowerCase().includes(query.toLowerCase()));
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(25);
+  const [sort, setSort] = useState<SortField>('id');
+  const [direction, setDirection] = useState<SortDirection>('desc');
+  const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize), sort, direction, search: query });
+  const { data, error, loading, reload } = useResource<BatchPage>(`/api/scenario-batches/page?${params}`, 3000);
+  const [downloadError, setDownloadError] = useState('');
+  const [downloading, setDownloading] = useState<Set<string>>(() => new Set());
+  const batches = data?.batches || [];
+  const sorting: SortOptions = { sort, direction, onChange: (field, order) => { setSort(field); setDirection(order); setPage(1); } };
+  async function download(id?: number) {
+    const key = id === undefined ? 'all' : String(id);
+    if (downloading.has(key)) return;
+    setDownloading((current) => new Set(current).add(key));
+    setDownloadError('');
+    try {
+      await downloadFile(id === undefined ? '/api/scenario-batches/export' : `/api/scenario-batches/${id}/export`,
+        id === undefined ? `scenario-batches-${new Date().toISOString().slice(0, 10)}.xlsx` : `scenario-batch-${id}.xlsx`);
+    } catch (error) {
+      setDownloadError(errorMessage(error));
+    } finally {
+      setDownloading((current) => { const next = new Set(current); next.delete(key); return next; });
+    }
+  }
   return <>
-    <PageHeading title="Batches" description="Follow grouped scenario executions and inspect each task."><RefreshButton onClick={reload} loading={loading} /></PageHeading>
+    <PageHeading title="Batches" description="Follow grouped scenario executions and inspect each task.">
+      <Button icon={Download} disabled={downloading.has('all')} onClick={() => void download()}>
+        {downloading.has('all') ? 'Exporting...' : 'Export Excel'}
+      </Button>
+      <RefreshButton onClick={reload} loading={loading} />
+    </PageHeading>
     <ErrorBanner message={error || data?.warning} />
+    <ErrorBanner message={downloadError} onDismiss={() => setDownloadError('')} />
     <div className="panel">
-      <div className="toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Search batch ID or status..." /><span className="text-xs text-slate-400">Latest 1,000 batches</span></div>
-      {!batches.length && <div className="p-12 text-center text-sm text-slate-500">{loading && !data ? 'Loading batches...' : error ? 'Batches unavailable. Refresh to retry.' : 'No batches found. Start a run from Scenario Run.'}</div>}
-      {batches.map((batch) => <BatchItem key={batch.Id} batch={batch} />)}
-      <div className="table-footer">{batches.length} batches<span>Active data refreshes automatically</span></div>
+      <div className="toolbar">
+        <SearchInput value={query} maxLength={200} onChange={(value) => { setQuery(value); setPage(1); }} placeholder="Search batch ID or status..." />
+      </div>
+      <div className="overflow-x-auto"><div className="min-w-[900px]">
+        <div className="grid grid-cols-[minmax(160px,1fr)_100px_minmax(160px,1fr)_minmax(160px,1fr)_90px] gap-4 bg-slate-50/70 py-3 pr-36 pl-5 text-[10px] font-medium text-slate-400 uppercase">
+          <span className="pl-6"><SortHeader label="Batch" field="id" {...sorting} /></span><SortHeader label="Status" field="status" {...sorting} />
+          <SortHeader label="Start time" field="start" {...sorting} /><SortHeader label="End time" field="end" {...sorting} />
+          <SortHeader label="Elapsed" field="elapsed" {...sorting} />
+        </div>
+        {!batches.length && <div className="p-12 text-center text-sm text-slate-500">{loading && !data ? 'Loading batches...' : error ? 'Batches unavailable. Refresh to retry.' : 'No batches found. Start a run from Scenario Run.'}</div>}
+        {batches.map((batch) => <BatchItem key={batch.Id} batch={batch} downloading={downloading.has(String(batch.Id))} onDownload={() => void download(batch.Id)} />)}
+      </div></div>
+      <Pagination page={page} pageSize={pageSize} total={data?.total} loading={loading} onChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
     </div>
   </>;
 }
 
-function BatchItem({ batch }: { batch: Batch }) {
+function BatchItem({ batch, downloading, onDownload }: { batch: Batch; downloading: boolean; onDownload: () => void }) {
   const [open, setOpen] = useState(false);
-  return <details className="border-t border-slate-100" onToggle={(event) => setOpen(event.currentTarget.open)}>
-    <summary className="cursor-pointer px-5 py-4">
-      <div className="ml-2 inline-flex w-[calc(100%-24px)] flex-wrap items-center gap-4 align-middle">
-        <span className="min-w-20 text-sm font-medium text-slate-700">Batch #{batch.Id}</span>
-        <Badge status={batch.Status} /><span className="text-xs text-slate-500">{batch.NumberTask} tasks</span>
-        <span className="ml-auto text-xs text-slate-400">Started {formatTime(batch.StratTime)}</span>
-        <span className="text-xs text-slate-400">Ended {formatTime(batch.EndTime)}</span>
+  return <div className="relative border-t border-slate-100">
+    <Button className="btn-small absolute top-3 right-4 z-10" icon={Download} disabled={downloading}
+      aria-label={`Download batch ${batch.Id} as Excel`} onClick={onDownload}>
+      {downloading ? 'Exporting...' : 'Download'}
+    </Button>
+    <details onToggle={(event) => setOpen(event.currentTarget.open)}>
+      <summary className="grid cursor-pointer list-none grid-cols-[minmax(160px,1fr)_100px_minmax(160px,1fr)_minmax(160px,1fr)_90px] items-center gap-4 py-4 pr-36 pl-5 [&::-webkit-details-marker]:hidden">
+        <span className="flex items-center gap-2"><ChevronRight size={16} aria-hidden="true" className={`shrink-0 text-slate-400 ${open ? 'rotate-90' : ''}`} />
+          <span className="text-sm font-medium text-slate-700">Batch #{batch.Id}</span><span className="text-xs text-slate-500">{batch.NumberTask} tasks</span></span>
+        <span><Badge status={batch.Status} /></span>
+        <span className="text-xs text-slate-400">{formatTime(batch.StratTime)}</span>
+        <span className="text-xs text-slate-400">{formatTime(batch.EndTime)}</span>
         <span className="font-mono text-xs text-slate-500">{runElapsed(batch)}</span>
-      </div>
-    </summary>
-    {open && <BatchDetail id={batch.Id} />}
-  </details>;
+      </summary>
+      {open && <BatchDetail id={batch.Id} />}
+    </details>
+  </div>;
 }
 
 export function HistoryPage() {
   const [params, setParams] = useSearchParams();
   const id = params.get('scenariosId') || '';
   const [input, setInput] = useState(id);
-  const path = `/api/scenario-runs/history${id ? `?scenariosId=${encodeURIComponent(id)}` : ''}`;
-  const { data, error, loading, reload } = useResource<RunsResponse>(path, 3000);
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState<PageSize>(25);
+  const [sort, setSort] = useState<SortField>('id');
+  const [direction, setDirection] = useState<SortDirection>('desc');
+  const query = new URLSearchParams({ page: String(page), pageSize: String(pageSize), sort, direction });
+  if (id) query.set('scenariosId', id);
+  const { data, error, loading, reload } = useResource<HistoryResultPage>(`/api/scenario-runs/history/page?${query}`, 3000);
   return <>
     <PageHeading title="History" description="An audit trail of scenario runs, timing, and captured output."><RefreshButton onClick={reload} loading={loading} /></PageHeading>
     <ErrorBanner message={error} />
     <div className="panel">
-      <form className="toolbar" onSubmit={(event) => { event.preventDefault(); setParams(input ? { scenariosId: input } : {}); }}>
+      <form className="toolbar" onSubmit={(event) => { event.preventDefault(); setPage(1); setParams(input ? { scenariosId: input } : {}); }}>
         <label className="flex flex-wrap items-center gap-3 text-xs text-slate-500">Database scenario ID<input className="input w-48" inputMode="numeric" pattern="[0-9]{1,9}" value={input} onChange={(event) => setInput(event.target.value)} placeholder="All scenarios" /></label>
-        <div className="flex gap-2"><Button type="submit" variant="primary">Apply filter</Button><Button onClick={() => { setInput(''); setParams({}); }}>Clear</Button></div>
+        <div className="flex gap-2"><Button type="submit" variant="primary">Apply filter</Button><Button onClick={() => { setInput(''); setPage(1); setParams({}); }}>Clear</Button></div>
       </form>
-      {loading && !data ? <p className="p-8 text-sm text-slate-400">Loading history...</p> : <RunTable runs={data?.runs || []} />}
-      <div className="table-footer">{data?.runs.length ?? 0} runs<span>{id ? `Scenario #${id}` : 'All scenarios'}</span></div>
+      {loading && !data ? <p className="p-8 text-sm text-slate-400">Loading history...</p> : <RunTable runs={data?.runs || []}
+        sorting={{ sort, direction, onChange: (field, order) => { setSort(field); setDirection(order); setPage(1); } }} />}
+      <Pagination page={page} pageSize={pageSize} total={data?.total} loading={loading} onChange={setPage} onPageSizeChange={(size) => { setPageSize(size); setPage(1); }} />
     </div>
   </>;
 }

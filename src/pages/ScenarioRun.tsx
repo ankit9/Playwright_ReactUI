@@ -2,62 +2,83 @@ import { useState } from 'react';
 import { ArrowLeft, Play, ShieldCheck } from 'lucide-react';
 import { useRunner } from '../state/RunnerContext';
 import { useResource } from '../hooks/useResource';
-import type { Scenario, ScenariosResponse, RunsResponse } from '../types';
-import { Button, Checkbox, ErrorBanner, PageHeading, RefreshButton, SearchInput } from '../components/UI';
+import type { Scenario, ScenarioRunPage, SortDirection, SortField } from '../types';
+import { Button, Checkbox, ErrorBanner, PageHeading, RefreshButton, SearchInput, SortHeader } from '../components/UI';
 import ScenarioTree from '../components/ScenarioTree';
 
 export default function ScenarioRun() {
-  const library = useResource<ScenariosResponse>('/api/scenarios');
-  const latest = useResource<RunsResponse>('/api/scenario-runs', 2000);
   const { disabled, busy, action } = useRunner();
-  const [selected, setSelected] = useState(new Set<number>());
+  const [selected, setSelected] = useState(new Map<number, Scenario>());
   const [query, setQuery] = useState('');
+  const [sort, setSort] = useState<SortField>('id');
+  const [direction, setDirection] = useState<SortDirection>('asc');
+  const [selectionError, setSelectionError] = useState('');
   const [confirmation, setConfirmation] = useState<Scenario[] | null>(null);
+  const params = new URLSearchParams({ unpaged: 'true', sort, direction, search: confirmation ? '' : query });
+  const library = useResource<ScenarioRunPage>(`/api/scenario-run-list?${params}`, 2000);
   const rows = library.data?.scenarios || [];
-  const selectedRows = rows.filter((row) => selected.has(row.Id));
-  const visible = rows.filter((row) => `${row.Priority} ${row.Module} ${row.ScenarioName} ${row.ScenarioId}`.toLowerCase().includes(query.toLowerCase()));
-  const visibleCount = visible.filter((row) => selected.has(row.Id)).length;
+  const selectedRows = [...selected.values()];
+  const selectedIds = new Set(selected.keys());
+  const visibleCount = rows.filter((row) => selected.has(row.Id)).length;
   const blocked = disabled || library.loading || !!library.error;
+  const sorting = { sort, direction, onChange: (field: SortField, order: SortDirection) => { setSort(field); setDirection(order); } };
 
   function toggle(items: Scenario[], checked: boolean) {
-    setSelected((previous) => {
-      const next = new Set(previous);
-      items.forEach((row) => checked ? next.add(row.Id) : next.delete(row.Id));
-      return next;
-    });
+    const next = new Map(selected);
+    items.forEach((row) => checked ? next.set(row.Id, row) : next.delete(row.Id));
+    if (next.size > 1000) {
+      setSelectionError('Select no more than 1,000 scenarios per run.');
+      return;
+    }
+    setSelectionError('');
+    setSelected(next);
   }
 
-  if (confirmation) return <>
+  if (confirmation) {
+    const reviewed = confirmation.filter((row) => `${row.Priority} ${row.Module} ${row.ScenarioName} ${row.ScenarioId}`.toLowerCase().includes(query.toLowerCase()));
+    return <>
     <PageHeading title="Confirm scenario run" description="Review your selection before executing commands on this computer.">
       <Button icon={ArrowLeft} disabled={busy} onClick={() => { setConfirmation(null); setQuery(''); }}>Back to selection</Button>
       <Button variant="primary" icon={Play} disabled={disabled} onClick={async () => {
         if (await action('/api/scenario-batches', 'POST', { ids: confirmation.map((row) => row.Id) })) {
           setConfirmation(null);
           setQuery('');
-          await latest.reload();
+          await library.reload();
         }
       }}>Confirm run ({confirmation.length})</Button>
     </PageHeading>
     <div className="mb-5 flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"><ShieldCheck size={20} />Only run commands you trust. This creates a tracked batch and executes all {confirmation.length} selected scenarios, including any hidden by a filter.</div>
     <div className="panel">
       <div className="toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Filter selected scenarios..." /><span className="text-xs text-slate-500">{confirmation.length} scenarios will run</span></div>
-      <ScenarioTree rows={confirmation} selected={new Set(confirmation.map((row) => row.Id))} query={query} readOnly />
+      <ScenarioTree rows={reviewed} selected={new Set(confirmation.map((row) => row.Id))} query={query} readOnly />
     </div>
   </>;
+  }
 
   return <>
     <PageHeading title="Scenario Run" description="Select by priority and module. Review your selection, then run.">
-      <RefreshButton loading={library.loading} onClick={() => { library.reload(); latest.reload(); }} />
+      <RefreshButton loading={library.loading} onClick={() => { library.reload(); }} />
       <Button variant="primary" icon={Play} disabled={blocked || !selectedRows.length} onClick={() => { setConfirmation(selectedRows.map((row) => ({ ...row }))); setQuery(''); }}>Review & run ({selectedRows.length})</Button>
     </PageHeading>
-    <ErrorBanner message={library.error || latest.error || latest.data?.warning} />
+    <ErrorBanner message={library.error || library.data?.warning} />
+    <ErrorBanner message={selectionError} onDismiss={() => setSelectionError('')} />
     <div className="panel">
-      <div className="toolbar"><SearchInput value={query} onChange={setQuery} /><span className="text-xs text-slate-500">{selectedRows.length} of {rows.length} selected</span></div>
+      <div className="toolbar">
+        <SearchInput value={query} maxLength={200} onChange={setQuery} />
+        <span className="text-xs text-slate-500">{selectedRows.length} selected</span>
+      </div>
       <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-3">
-        <Checkbox aria-label="Select all visible scenarios" disabled={blocked} checked={!!visible.length && visibleCount === visible.length} indeterminate={visibleCount > 0 && visibleCount < visible.length} onChange={(event) => toggle(visible, event.target.checked)} />
+        <Checkbox aria-label="Select all visible scenarios" disabled={blocked} checked={!!rows.length && visibleCount === rows.length} indeterminate={visibleCount > 0 && visibleCount < rows.length} onChange={(event) => toggle(rows, event.target.checked)} />
         <span className="text-xs text-slate-500">Select visible scenarios</span><span className="ml-auto text-[10px] text-slate-400">Priority / Module / Scenario</span>
       </div>
-      {library.loading && !library.data ? <p className="p-8 text-sm text-slate-400">Loading scenario library...</p> : <ScenarioTree rows={rows} selected={selected} onToggle={toggle} runs={latest.data?.runs} disabled={blocked} query={query} />}
+      <div className="overflow-x-auto"><div className="min-w-[900px]">
+        <div className="grid grid-cols-[minmax(190px,1fr)_100px_minmax(160px,1fr)_minmax(160px,1fr)_90px_24px] gap-3 bg-slate-50/70 py-3 pr-5 pl-10 text-[10px] font-medium text-slate-400 uppercase">
+          <span>Scenario</span><SortHeader label="Status" field="status" {...sorting} />
+          <SortHeader label="Start time" field="start" {...sorting} /><SortHeader label="End time" field="end" {...sorting} />
+          <SortHeader label="Elapsed" field="elapsed" {...sorting} /><span>History</span>
+        </div>
+        {library.loading && !library.data ? <p className="p-8 text-sm text-slate-400">Loading scenario library...</p> : <ScenarioTree rows={rows} selected={selectedIds} onToggle={toggle} runs={library.data?.runs} disabled={blocked} query={rows.length ? '' : query} />}
+      </div></div>
     </div>
   </>;
 }

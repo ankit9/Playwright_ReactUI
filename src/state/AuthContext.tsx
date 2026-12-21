@@ -8,7 +8,7 @@ interface Session { token: string; user: AuthUser }
 interface AuthContextValue {
   session: Session | null;
   sessionError: string;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, role: AuthUser['role']) => Promise<void>;
   logout: () => void;
 }
 
@@ -30,10 +30,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => configureApiAuth(null);
   }, [session?.token, expire]);
 
-  async function login(email: string, password: string) {
+  async function login(email: string, password: string, role: AuthUser['role']) {
     const result = await authRequest<{ access_token: string }>('/api/auth/login', { body: { email, password } });
     if (!result.access_token) throw new Error('The login response did not include an access token.');
     const user = await getProfile(result.access_token);
+    if (user.role !== role) throw new Error(`This account is not a ${role} account. Select the correct role and try again.`);
     setSession({ token: result.access_token, user });
     setSessionError('');
   }

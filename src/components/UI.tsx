@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef } from 'react';
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
-import { AlertCircle, Inbox, RefreshCw, Search, X } from 'lucide-react';
+import { AlertCircle, ArrowDown, ArrowUp, ArrowUpDown, Inbox, RefreshCw, Search, X } from 'lucide-react';
+import type { PageSize, SortDirection, SortField } from '../types';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   icon?: LucideIcon;
@@ -53,11 +54,50 @@ export function EmptyState({ title = 'Nothing here yet', description = 'Your dat
   </div>;
 }
 
-export function SearchInput({ value, onChange, placeholder = 'Search scenarios...' }: { value: string; onChange: (value: string) => void; placeholder?: string }) {
+export function SearchInput({ value, onChange, placeholder = 'Search scenarios...', maxLength }: { value: string; onChange: (value: string) => void; placeholder?: string; maxLength?: number }) {
   return <div className="relative min-w-48 flex-1 sm:max-w-sm">
     <Search size={16} className="pointer-events-none absolute top-3 left-3 text-slate-400" />
-    <input type="search" aria-label={placeholder} placeholder={placeholder} value={value}
+    <input type="search" aria-label={placeholder} placeholder={placeholder} value={value} maxLength={maxLength}
       onChange={(event) => onChange(event.target.value)} className="input pl-9" />
+  </div>;
+}
+
+export interface SortOptions {
+  sort: SortField; direction: SortDirection; onChange: (sort: SortField, direction: SortDirection) => void;
+}
+
+export function SortHeader({ label, field, sort, direction, onChange }: SortOptions & {
+  label: string; field: SortField;
+}) {
+  const active = sort === field;
+  const Icon = active ? direction === 'asc' ? ArrowUp : ArrowDown : ArrowUpDown;
+  return <button type="button" className="inline-flex items-center gap-1 whitespace-nowrap text-left hover:text-indigo-600"
+    aria-label={`Sort by ${label}${active ? `, ${direction === 'asc' ? 'ascending' : 'descending'}` : ''}`}
+    onClick={() => onChange(field, active && direction === 'asc' ? 'desc' : 'asc')}>
+    {label}<Icon size={13} aria-hidden="true" />
+  </button>;
+}
+
+export function Pagination({ page, pageSize, total, loading, onChange, onPageSizeChange }: {
+  page: number; pageSize: PageSize; total?: number; loading: boolean; onChange: (page: number) => void;
+  onPageSizeChange: (size: PageSize) => void;
+}) {
+  const pages = Math.max(1, Math.ceil((total ?? 0) / pageSize));
+  useEffect(() => {
+    if (!loading && total !== undefined && page > pages) onChange(pages);
+  }, [loading, onChange, page, pages, total]);
+  return <div className="table-footer">
+    <span>Page {page} of {pages} · {total ?? 0} records</span>
+    <div className="flex flex-wrap items-center gap-2">
+      <label className="flex items-center gap-2">Rows per page
+        <select className="input min-h-8 w-auto py-1" value={pageSize} onChange={(event) => {
+          const value = Number(event.target.value);
+          if (value === 25 || value === 50 || value === 100) onPageSizeChange(value);
+        }}><option value={25}>25</option><option value={50}>50</option><option value={100}>100</option></select>
+      </label>
+      <Button className="btn-small" disabled={loading || page <= 1} onClick={() => onChange(page - 1)}>Previous</Button>
+      <Button className="btn-small" disabled={loading || page >= pages} onClick={() => onChange(page + 1)}>Next</Button>
+    </div>
   </div>;
 }
 
@@ -98,11 +138,17 @@ export function ConfirmDialog({ title, description, onConfirm, onClose, busy, de
   </Modal>;
 }
 
-export function Table({ headers, children, empty, emptyTitle, emptyDescription }: {
+export function Table({ headers, children, empty, emptyTitle, emptyDescription, sorting }: {
   headers: ReactNode[]; children: ReactNode; empty?: boolean | null; emptyTitle?: string; emptyDescription?: string;
+  sorting?: SortOptions & { fields: Record<number, SortField> };
 }) {
   return <div className="overflow-x-auto">
-    <table className="data-table"><thead><tr>{headers.map((header, i) => <th key={i}>{header}</th>)}</tr></thead>
+    <table className="data-table"><thead><tr>{headers.map((header, i) => {
+      const field = sorting?.fields[i];
+      return <th key={i} scope="col" aria-sort={field && sorting?.sort === field ? sorting.direction === 'asc' ? 'ascending' : 'descending' : undefined}>
+        {field && sorting && typeof header === 'string' ? <SortHeader label={header} field={field} {...sorting} /> : header}
+      </th>;
+    })}</tr></thead>
       <tbody>{children}</tbody></table>
     {empty && <EmptyState title={emptyTitle} description={emptyDescription} />}
   </div>;

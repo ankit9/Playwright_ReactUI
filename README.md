@@ -51,8 +51,9 @@ Vite forwards that request to `http://127.0.0.1:8000/api/scenario-batches`.
 ## Screens
 
 - **Login / Register:** `/login` and `/register` use the FastAPI Auth APIs.
-  Registration always creates a User; both roles sign in with email/password.
-  The verified profile comes from `GET /api/auth/me`.
+  Registration always creates a User; choose User or Admin when signing in
+  with email/password. The selected role must match the verified profile from
+  `GET /api/auth/me`; authorization remains enforced by the backend.
 - **Create account:** Admin-only navigation at `/users` creates either role using
   `POST /api/users` with a JWT bearer token. Backend authorization is authoritative.
   The initial administrator must already exist in the backend database.
@@ -68,20 +69,29 @@ Restart FastAPI to load the JWT-authenticated runner routes.
 
 - **Dashboard:** live command count, historical totals, success rate, recent logs,
   and navigation shortcuts. No fabricated data or demo metrics.
-- **Excel commands:** upload/replace workbook, export, add/edit commands, check
-  rows, delete checked commands, run checked commands, and stop active execution.
+- **Excel commands:** Admin-only page to upload/replace workbook, export, add/edit
+  commands, check rows, delete checked commands, and run checked commands. This
+  is a UI restriction; the runner APIs remain available to both active roles.
 - **Scenarios:** SQL library, search, add/edit/soft-delete using the signed-in email, scenario
   workbook upload, and import selected scenarios into the Excel table.
 - **Scenario Run:** expandable Priority > Module > Scenario selection, latest
   status/timing/output, history links, and a read-only confirmation step.
-  Filtering preserves hidden selections; confirmation runs the complete selection.
-- **Batches:** tracked batches, statuses, timings, and expandable linked runs.
-- **History:** all scenario runs or a database scenario ID filter.
+  Selection persists across filters; confirmation runs the complete selection
+  (up to 1,000 scenarios). Sorting is within each group.
+- **Batches:** tracked batches, statuses, timings, expandable linked runs, and
+  Excel downloads for one batch or the latest 1,000 batches. Export all is not
+  limited by the search filter. Run output expands into a full-width row.
+- **History:** all scenario runs or a database scenario ID filter, with
+  expandable full-width output rows.
 - **Execution logs:** success/failure filters, search, command/output detail,
   and live output.
 
 SQL-backed screens require FastAPI's SQL Server configuration, ODBC driver,
 and existing Login, Scenarios, ScenariosRun, and ScenariosBatch tables.
+Batches and History use server-side pages of 25, 50, or 100 records (25 by
+default). Scenario Run displays all matching scenarios without pagination. Their
+column headers sort by status, start time, end time, or elapsed time. Expanded
+batch runs are not paginated. Sort order and page boundaries can change as runs update.
 SQL failures are displayed rather than replaced with sample data. Workbooks
 use the documented scenario/command columns, reject formulas, and are limited
 to 10 MiB uploads. Consult the backend README for validation and configuration.

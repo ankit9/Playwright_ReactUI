@@ -40,12 +40,15 @@ export default function ScenarioTree({ rows, selected, onToggle, runs = [], read
         {scenarios.map((row) => {
           const run = latest.get(row.Id);
           return <div key={row.Id} className="border-t border-slate-100 px-5 py-4">
-            <div className="flex flex-wrap items-center gap-3">
-              <Checkbox aria-label={`Select ${row.ScenarioName}`} checked={selected.has(row.Id)} disabled={readOnly || disabled} onChange={(event) => onToggle?.([row], event.target.checked)} />
-              <div className="min-w-36 flex-1"><div className="text-xs font-medium text-slate-700" title={row.PlaywrightExecutionCommand || undefined}>{row.ScenarioName}</div><p className="mt-1 text-[10px] text-slate-400">{row.ScenarioId}</p></div>
+            <div className={readOnly ? 'flex flex-wrap items-center gap-3' : 'grid grid-cols-[minmax(190px,1fr)_100px_minmax(160px,1fr)_minmax(160px,1fr)_90px_24px] items-center gap-3'}>
+              <div className="flex min-w-0 flex-1 items-center gap-3">
+                <Checkbox aria-label={`Select ${row.ScenarioName}`} checked={selected.has(row.Id)} disabled={readOnly || disabled} onChange={(event) => onToggle?.([row], event.target.checked)} />
+                <div className="min-w-0"><div className="text-xs font-medium text-slate-700" title={row.PlaywrightExecutionCommand || undefined}>{row.ScenarioName}</div><p className="mt-1 text-[10px] text-slate-400">{row.ScenarioId}</p></div>
+              </div>
               {readOnly ? <p className="max-w-lg flex-1 text-xs leading-5 text-slate-500">{row.ScenarioDescription || 'No description'}</p> : <>
-                <Badge status={run?.Status} />
-                <div className="hidden text-[10px] leading-5 text-slate-400 xl:block"><div>Start: {formatTime(run?.StartTime)}</div><div>End: {formatTime(run?.EndTime)}</div></div>
+                <span><Badge status={run?.Status} /></span>
+                <span className="text-[10px] text-slate-400">{formatTime(run?.StartTime)}</span>
+                <span className="text-[10px] text-slate-400">{formatTime(run?.EndTime)}</span>
                 <span className="font-mono text-xs text-slate-400">{run ? runElapsed(run) : '-'}</span>
                 <Link to={`/history?scenariosId=${row.Id}`} aria-label={`History of ${row.ScenarioName}`} className="text-slate-400 hover:text-indigo-600"><History size={16} /></Link>
               </>}

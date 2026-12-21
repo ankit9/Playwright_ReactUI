@@ -62,12 +62,16 @@ export function createApi(
 
 export const api = createApi();
 
-export async function exportCommands() {
-  const blob = await api('/api/export', { blob: true });
+export async function downloadFile(path: string, filename: string) {
+  const blob = await api(path, { blob: true });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'commands.xlsx';
+  link.download = filename;
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function exportCommands() {
+  await downloadFile('/api/export', 'commands.xlsx');
 }

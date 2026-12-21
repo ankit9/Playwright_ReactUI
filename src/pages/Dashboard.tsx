@@ -2,6 +2,7 @@ import { Link } from 'react-router-dom';
 import { ArrowDownToLine, ArrowRight, Check, CheckCircle2, FileSpreadsheet, FlaskConical, ListChecks, Terminal, XCircle } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useRunner } from '../state/RunnerContext';
+import { useAuth } from '../state/AuthContext';
 import { Badge, EmptyState, PageHeading, RefreshButton, Table } from '../components/UI';
 import { formatTime } from '../lib/format';
 import { errorMessage } from '../lib/api';
@@ -14,6 +15,7 @@ const quickActions: [LucideIcon, string, string, string][] = [
 
 export default function Dashboard() {
   const { state, busy, refresh, setError } = useRunner();
+  const isAdmin = useAuth().session?.user.role === 'Admin';
   const success = state?.success;
   const fail = state?.fail;
   const total = (success || 0) + (fail || 0);
@@ -46,11 +48,16 @@ export default function Dashboard() {
       </div>
     </div>
     <div className="mb-7 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-      {stats.map(({ label, value, icon: Icon, tone, description, to }) => <Link key={label} to={to} className="panel stat-card group p-5 transition hover:-translate-y-0.5 hover:shadow-md">
-        <div className="mb-5 flex items-center justify-between"><span className="text-xs font-medium text-slate-500">{label}</span><div className={`stat-icon icon-${tone}`}><Icon size={18} /></div></div>
-        <div className="text-3xl font-semibold tracking-tight text-slate-900">{value ?? '-'}</div>
-        <div className="mt-3 flex items-center justify-between gap-2 text-[10px] text-slate-400">{description}<ArrowRight size={13} className="text-slate-300 group-hover:text-indigo-500" /></div>
-      </Link>)}
+      {stats.map(({ label, value, icon: Icon, tone, description, to }) => {
+        const content = <>
+          <div className="mb-5 flex items-center justify-between"><span className="text-xs font-medium text-slate-500">{label}</span><div className={`stat-icon icon-${tone}`}><Icon size={18} /></div></div>
+          <div className="text-3xl font-semibold tracking-tight text-slate-900">{value ?? '-'}</div>
+          <div className="mt-3 flex items-center justify-between gap-2 text-[10px] text-slate-400">{description}{(to !== '/excel' || isAdmin) && <ArrowRight size={13} className="text-slate-300 group-hover:text-indigo-500" />}</div>
+        </>;
+        return to === '/excel' && !isAdmin
+          ? <div key={label} className="panel stat-card p-5">{content}</div>
+          : <Link key={label} to={to} className="panel stat-card group p-5 transition hover:-translate-y-0.5 hover:shadow-md">{content}</Link>;
+      })}
     </div>
     <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_300px]">
       <section className="panel min-w-0">
@@ -76,7 +83,7 @@ export default function Dashboard() {
         </section>
         <section className="panel p-5">
           <h2 className="mb-4 text-sm font-semibold">Quick actions</h2>
-          {quickActions.map(([Icon, title, detail, to]) => <Link key={to} to={to} className="flex items-center gap-3 rounded-lg py-3 hover:bg-slate-50">
+          {quickActions.filter(([, , , to]) => to !== '/excel' || isAdmin).map(([Icon, title, detail, to]) => <Link key={to} to={to} className="flex items-center gap-3 rounded-lg py-3 hover:bg-slate-50">
             <span className="rounded-lg bg-indigo-50 p-2 text-indigo-500"><Icon size={16} /></span>
             <div><p className="text-xs font-medium text-slate-700">{title}</p><p className="mt-1 text-[10px] text-slate-400">{detail}</p></div><ArrowRight size={13} className="ml-auto text-slate-300" />
           </Link>)}

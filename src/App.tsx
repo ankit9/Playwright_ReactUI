@@ -11,6 +11,7 @@ import ScenarioRun from './pages/ScenarioRun';
 import { Batches, HistoryPage, Logs } from './pages/Execution';
 import { useAuth } from './state/AuthContext';
 import Users from './pages/Users';
+import itcLogo from './assets/Logo_ITC_400x140.png';
 
 const navigation: [string, string, LucideIcon][] = [
   ['/', 'Dashboard', LayoutDashboard],
@@ -27,7 +28,8 @@ export default function App() {
   const { state, connected, error, setError, busy, action } = useRunner();
   const { session, logout, sessionError } = useAuth();
   const user = session?.user;
-  const items = user?.role === 'Admin' ? [...navigation, ['/users', 'Create account', UserPlus] as [string, string, LucideIcon]] : navigation;
+  const isAdmin = user?.role === 'Admin';
+  const items = isAdmin ? [...navigation, ['/users', 'Create account', UserPlus] as [string, string, LucideIcon]] : navigation.filter(([path]) => path !== '/excel');
   const { pathname } = useLocation();
   const current = items.find(([path]) => path === pathname)?.[1] || 'Workspace';
 
@@ -35,9 +37,10 @@ export default function App() {
     {menuOpen && <button className="fixed inset-0 z-30 bg-slate-950/50 lg:hidden" aria-label="Close navigation" onClick={() => setMenuOpen(false)} />}
     <aside className={`sidebar ${menuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}`}>
       <Link to="/" className="flex items-center gap-3 px-6 pt-8 pb-9" onClick={() => setMenuOpen(false)}>
-        <div className="flex size-10 items-center justify-center rounded-xl bg-indigo-500 text-white shadow-lg shadow-indigo-950/30"><FlaskConical size={23} /></div>
-        <div><div className="text-lg font-bold tracking-tight text-white">playwright<span className="text-indigo-400">.</span></div>
-          <div className="mt-0.5 whitespace-nowrap text-[8px] font-medium tracking-[0.12em] text-slate-500 uppercase">Automation workspace</div></div>
+        <div className="w-full">
+          <div className="rounded-lg bg-white p-2"><img src={itcLogo} alt="ITC Convergence" className="block h-auto w-full" /></div>
+          <div className="mt-2 text-[15px] font-bold tracking-wide text-white">ITC Quality Engineering</div>
+        </div>
       </Link>
       <div className="px-6 pb-3 text-[10px] font-semibold tracking-[0.17em] text-slate-500 uppercase">Workspace</div>
       <nav aria-label="Main navigation" className="space-y-1 px-3">
@@ -88,7 +91,7 @@ export default function App() {
         </div>}
         <Routes>
           <Route path="/" element={<Dashboard />} />
-          <Route path="/excel" element={<Commands />} />
+          <Route path="/excel" element={isAdmin ? <Commands /> : <Navigate to="/" replace />} />
           <Route path="/scenarios" element={<Scenarios />} />
           <Route path="/scenario-run" element={<ScenarioRun />} />
           <Route path="/batches" element={<Batches />} />
@@ -98,7 +101,7 @@ export default function App() {
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
         <footer className="mt-9 flex flex-wrap justify-between gap-2 border-t border-slate-200/80 pt-5 text-[11px] text-slate-400">
-          <span>Playwright Automation Workspace</span>
+          <span>ITC Quality Engineering</span>
           <span role="status">{connected ? state?.message : 'Start the local backend to connect.'}</span>
         </footer>
       </main>

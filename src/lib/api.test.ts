@@ -59,4 +59,14 @@ describe('JWT runner API client', () => {
       body, headers: { Authorization: 'Bearer test-jwt' },
     }));
   });
+
+  it('downloads workbook responses with bearer authentication', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response('workbook'));
+    const api = createApi(fetcher, () => 'test-jwt');
+    const blob = await api('/api/scenario-batches/42/export', { blob: true });
+    expect(await blob.text()).toBe('workbook');
+    expect(fetcher).toHaveBeenCalledWith('/api/scenario-batches/42/export', expect.objectContaining({
+      headers: { Authorization: 'Bearer test-jwt' },
+    }));
+  });
 });

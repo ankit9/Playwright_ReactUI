@@ -23,12 +23,16 @@ const state: RunnerState = {
   success: 0, fail: 0, message: 'Ready',
 };
 
-function setup() {
+function setup(library: Scenario[] = scenarios) {
   vi.mocked(api).mockImplementation(async (path) => {
+    if (path.startsWith('/api/scenario-run-list?')) {
+      const params = new URL(path, 'http://localhost').searchParams;
+      const search = (params.get('search') || '').toLowerCase();
+      const filtered = library.filter((row) => `${row.Priority} ${row.Module} ${row.ScenarioName} ${row.ScenarioId}`.toLowerCase().includes(search));
+      return { scenarios: params.get('unpaged') === 'true' ? filtered : filtered.slice(0, 25), runs: [], total: filtered.length };
+    }
     switch (path) {
       case '/api/state': return state;
-      case '/api/scenarios': return { scenarios };
-      case '/api/scenario-runs': return { runs: [] };
       case '/api/scenario-batches': return { ok: true, batchId: 7, started: 2 };
       default: throw new Error(`Unexpected request: ${path}`);
     }
@@ -66,4 +70,29 @@ describe('scenario selection and confirmation', () => {
     expect(screen.getByLabelText('Select Beta test')).not.toBeChecked();
     expect(vi.mocked(api).mock.calls.some(([path]) => path === '/api/scenario-batches')).toBe(false);
   });
+
+  it('shows all scenarios and all reviewed selections without pagination while preserving sorting', async () => {
+    const library = Array.from({ length: 101 }, (_, index) => ({
+      ...scenarios[0], Id: index + 1, ScenarioName: `Scenario ${index + 1}`, ScenarioId: `SC-${index + 1}`,
+    }));
+    const user = setup(library);
+    await screen.findByLabelText('Select Scenario 101');
+    expect(api).toHaveBeenCalledWith(expect.stringContaining('unpaged=true'));
+    expect(screen.queryByLabelText('Rows per page')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Next' })).not.toBeInTheDocument();
+    for (const [label, field] of [['Status', 'status'], ['Start time', 'start'], ['End time', 'end'], ['Elapsed', 'elapsed']]) {
+      await user.click(screen.getByRole('button', { name: `Sort by ${label}` }));
+      await waitFor(() => expect(api).toHaveBeenCalledWith(expect.stringContaining(`sort=${field}`)));
+    }
+    await waitFor(() => expect(screen.getByLabelText('Select all visible scenarios')).toBeEnabled());
+    await user.click(screen.getByLabelText('Select all visible scenarios'));
+    await user.click(screen.getByRole('button', { name: 'Review & run (101)' }));
+    expect(screen.getByLabelText('Select Scenario 1')).toBeChecked();
+    expect(screen.getByLabelText('Select Scenario 101')).toBeChecked();
+    expect(screen.queryByLabelText('Rows per page')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirm run (101)' }));
+    await waitFor(() => expect(api).toHaveBeenCalledWith('/api/scenario-batches', {
+      method: 'POST', body: { ids: library.map((row) => row.Id) },
+    }));
+  }, 20000);
 });

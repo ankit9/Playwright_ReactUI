@@ -30,11 +30,11 @@ const state: RunnerState = {
   success: 0, fail: 0, message: 'Ready',
 };
 
-function setup() {
+function setup(role: 'User' | 'Admin' = 'User') {
   vi.mocked(useAuth).mockReturnValue({
     session: {
       token: 'test-token',
-      user: { id: 1, first_name: 'Test', last_name: 'User', email, role: 'User', is_active: true },
+      user: { id: 1, first_name: 'Test', last_name: 'User', email, role, is_active: true },
     },
     sessionError: '', login: vi.fn(), logout: vi.fn(),
   });
@@ -53,8 +53,16 @@ function setup() {
 }
 
 describe('scenario audit email', () => {
+  it('only offers adding scenarios to Excel to Admins', async () => {
+    const user = setup('Admin');
+    await screen.findByLabelText('Select Existing scenario');
+    await user.click(screen.getByLabelText('Select Existing scenario'));
+    expect(screen.getByRole('button', { name: 'Add to Excel' })).toBeEnabled();
+  });
+
   it('shows the signed-in email without a name textbox and uses it for additions and edits', async () => {
     const user = setup();
+    expect(screen.queryByRole('button', { name: 'Add to Excel' })).not.toBeInTheDocument();
     expect(screen.getByText(email)).toBeInTheDocument();
     expect(screen.queryByPlaceholderText('Enter your name')).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument();

@@ -72,9 +72,9 @@ export default function Scenarios() {
           }} />
           <Button icon={Pencil} disabled={readOnly || selectedRows.length !== 1} onClick={() => { if (requireActor()) setEditor(selectedRows[0]); }}>Edit</Button>
           <Button icon={Trash2} disabled={readOnly || !selectedRows.length} onClick={() => { if (requireActor()) setDeleting(true); }}>Delete</Button>
-          <Button icon={ArrowRight} disabled={readOnly || !selectedRows.length} onClick={async () => {
+          {session?.user.role === 'Admin' && <Button icon={ArrowRight} disabled={readOnly || !selectedRows.length} onClick={async () => {
             if (await action('/api/scenarios/import', 'POST', { ids: selectedRows.map((row) => row.Id) })) navigate('/excel');
-          }}>Add to Excel</Button>
+          }}>Add to Excel</Button>}
         </div>
       </div>
       <Table headers={[

@@ -16,7 +16,7 @@ function Harness() {
   const { session, login } = useAuth();
   return session
     ? <RunnerProvider><span>Signed in</span></RunnerProvider>
-    : <button onClick={() => login('test@example.com', 'password123')}>Sign in</button>;
+    : <button onClick={() => login('test@example.com', 'password123', 'User')}>Sign in</button>;
 }
 
 it('configures the JWT before workspace polling starts, including under Strict Mode', async () => {

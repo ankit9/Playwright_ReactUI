@@ -53,6 +53,7 @@ describe('authentication screens and role navigation', () => {
       .mockResolvedValueOnce({ access_token: 'admin-jwt' })
       .mockResolvedValueOnce({ ...profile, email: 'new@example.com' });
     const user = setup('/users');
+    await user.click(screen.getByRole('radio', { name: 'Admin' }));
     await signIn(user);
     await screen.findByRole('heading', { name: 'Create account' });
     await user.type(screen.getByLabelText('First name'), 'New');
@@ -87,5 +88,40 @@ describe('authentication screens and role navigation', () => {
     await signIn(user);
     expect(await screen.findByRole('alert')).toHaveTextContent('Invalid credentials');
     expect(api).not.toHaveBeenCalled();
+  });
+
+  it('rejects a role selection that does not match the verified profile', async () => {
+    profile.role = 'Admin';
+    vi.mocked(authRequest).mockResolvedValueOnce({ access_token: 'admin-jwt' });
+    const user = setup('/login');
+    expect(screen.getByRole('radio', { name: 'User' })).toBeChecked();
+    await signIn(user);
+    expect(await screen.findByRole('alert')).toHaveTextContent('This account is not a User account');
+    expect(screen.getByRole('heading', { name: 'Sign in to your workspace' })).toBeInTheDocument();
+    expect(api).not.toHaveBeenCalled();
+  });
+
+  it('redirects Users away from Excel commands and hides its navigation links', async () => {
+    profile.role = 'User';
+    vi.mocked(authRequest).mockResolvedValueOnce({ access_token: 'user-jwt' });
+    const user = setup('/excel');
+    await signIn(user);
+    await screen.findByRole('heading', { name: 'Dashboard' });
+    expect(screen.queryByRole('heading', { name: 'Excel commands' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Excel commands/i })).not.toBeInTheDocument();
+    expect(screen.getByText('Commands in table').closest('a')).toBeNull();
+  });
+
+  it('allows Admins to open Excel commands and shows its navigation links', async () => {
+    profile.role = 'Admin';
+    vi.mocked(authRequest).mockResolvedValueOnce({ access_token: 'admin-jwt' });
+    const user = setup('/excel');
+    await user.click(screen.getByRole('radio', { name: 'Admin' }));
+    await signIn(user);
+    await screen.findByRole('heading', { name: 'Excel commands' });
+    expect(screen.getByRole('link', { name: /Excel commands/i })).toBeInTheDocument();
+    await user.click(screen.getByRole('link', { name: 'Dashboard' }));
+    expect(await screen.findByRole('link', { name: /Import Excel commands/i })).toBeInTheDocument();
+    expect(screen.getByText('Commands in table').closest('a')).toHaveAttribute('href', '/excel');
   });
 });

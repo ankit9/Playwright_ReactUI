@@ -67,6 +67,12 @@ export interface RunsResponse { runs: ScenarioRun[]; warning?: string | null }
 export interface BatchesResponse { batches: Batch[]; warning?: string | null }
 export interface BatchResponse { batch: Batch & { runs: ScenarioRun[] }; warning?: string | null }
 export interface UploadResponse { inserted: number; skipped: number }
+export type SortField = 'id' | 'status' | 'start' | 'end' | 'elapsed';
+export type SortDirection = 'asc' | 'desc';
+export type PageSize = 25 | 50 | 100;
+export interface ScenarioRunPage extends ScenariosResponse, RunsResponse { total: number }
+export interface BatchPage extends BatchesResponse { total: number }
+export interface HistoryResultPage extends RunsResponse { total: number }
 
 export interface RecordValues {
   priority: string;
