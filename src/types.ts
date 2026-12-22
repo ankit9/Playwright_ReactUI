@@ -52,6 +52,7 @@ export interface ScenarioRun {
   EndTime: string | null;
   ElapsedSeconds?: number | null;
   Outputpreview: string | null;
+  ReportPath?: string | null;
 }
 
 export interface Batch {
@@ -60,6 +61,7 @@ export interface Batch {
   Status: string;
   StratTime: string | null;
   EndTime: string | null;
+  ReportPath?: string | null;
 }
 
 export interface ScenariosResponse { scenarios: Scenario[] }

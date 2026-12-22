@@ -8,16 +8,17 @@ import type { Batch, BatchPage, BatchResponse, HistoryResultPage, LogEntry, Page
 import { formatTime, runElapsed } from '../lib/format';
 import { Badge, Button, ErrorBanner, Modal, PageHeading, Pagination, RefreshButton, SearchInput, SortHeader, Table } from '../components/UI';
 import type { SortOptions } from '../components/UI';
+import ReportButton from '../components/ReportButton';
 
-function RunTable({ runs, sorting }: { runs: ScenarioRun[]; sorting?: SortOptions }) {
-  return <Table headers={['Run', 'Status', 'Start time', 'End time', 'Elapsed', 'Output', 'History']} empty={!runs.length}
+function RunTable({ runs, sorting, showReports = true }: { runs: ScenarioRun[]; sorting?: SortOptions; showReports?: boolean }) {
+  return <Table headers={['Run', 'Status', 'Start time', 'End time', 'Elapsed', 'Output', 'History', ...(showReports ? ['Report'] : [])]} empty={!runs.length}
     sorting={sorting ? { ...sorting, fields: { 0: 'id', 1: 'status', 2: 'start', 3: 'end', 4: 'elapsed' } } : undefined}
     emptyTitle="No runs recorded" emptyDescription="Scenario run history will appear after a tracked execution.">
-    {runs.map((run) => <RunRow key={run.Id} run={run} />)}
+    {runs.map((run) => <RunRow key={run.Id} run={run} showReport={showReports} />)}
   </Table>;
 }
 
-function RunRow({ run }: { run: ScenarioRun }) {
+function RunRow({ run, showReport }: { run: ScenarioRun; showReport: boolean }) {
   const [open, setOpen] = useState(false);
   const outputId = useId();
   return <>
@@ -29,8 +30,9 @@ function RunRow({ run }: { run: ScenarioRun }) {
         aria-controls={open ? outputId : undefined} aria-label={`Toggle output of run ${run.Id}`}
         onClick={() => setOpen(!open)}>{open ? 'Hide output' : 'Show output'}</button> : '-'}</td>
       <td>{run.ScenariosId != null ? <Link to={`/history?scenariosId=${run.ScenariosId}`} aria-label={`History of scenario ${run.ScenariosId}`} className="text-indigo-500"><History size={16} /></Link> : '-'}</td>
+      {showReport && <td>{run.ReportPath ? <ReportButton id={run.Id} kind="run" path={run.ReportPath} /> : '-'}</td>}
     </tr>
-    {open && run.Outputpreview && <tr><td colSpan={7}><pre id={outputId} className="output">{run.Outputpreview}</pre></td></tr>}
+    {open && run.Outputpreview && <tr><td colSpan={showReport ? 8 : 7}><pre id={outputId} className="output">{run.Outputpreview}</pre></td></tr>}
   </>;
 }
 
@@ -38,7 +40,7 @@ function BatchDetail({ id }: { id: number }) {
   const { data, error, loading, reload } = useResource<BatchResponse>(`/api/scenario-batches/${id}`, 2500);
   return <div className="border-t border-slate-100 bg-slate-50/50 p-4">
     <ErrorBanner message={error || data?.warning} />
-    {data ? <RunTable runs={data.batch.runs} /> : <div className="flex items-center justify-between p-4 text-xs text-slate-500">{loading ? 'Loading batch details...' : 'Could not load batch.'}<RefreshButton onClick={reload} loading={loading} /></div>}
+    {data ? <RunTable runs={data.batch.runs} showReports={false} /> : <div className="flex items-center justify-between p-4 text-xs text-slate-500">{loading ? 'Loading batch details...' : 'Could not load batch.'}<RefreshButton onClick={reload} loading={loading} /></div>}
   </div>;
 }
 
@@ -69,7 +71,7 @@ export function Batches() {
     }
   }
   return <>
-    <PageHeading title="Batches" description="Follow grouped scenario executions and inspect each task.">
+    <PageHeading title="Batches" description="Follow grouped scenario executions and open batch reports.">
       <Button icon={Download} disabled={downloading.has('all')} onClick={() => void download()}>
         {downloading.has('all') ? 'Exporting...' : 'Export Excel'}
       </Button>
@@ -81,8 +83,8 @@ export function Batches() {
       <div className="toolbar">
         <SearchInput value={query} maxLength={200} onChange={(value) => { setQuery(value); setPage(1); }} placeholder="Search batch ID or status..." />
       </div>
-      <div className="overflow-x-auto"><div className="min-w-[900px]">
-        <div className="grid grid-cols-[minmax(160px,1fr)_100px_minmax(160px,1fr)_minmax(160px,1fr)_90px] gap-4 bg-slate-50/70 py-3 pr-36 pl-5 text-[10px] font-medium text-slate-400 uppercase">
+      <div className="overflow-x-auto"><div className="min-w-[1100px]">
+        <div className="grid grid-cols-[minmax(160px,1fr)_100px_minmax(160px,1fr)_minmax(160px,1fr)_90px] gap-4 bg-slate-50/70 py-3 pr-64 pl-5 text-[10px] font-medium text-slate-400 uppercase">
           <span className="pl-6"><SortHeader label="Batch" field="id" {...sorting} /></span><SortHeader label="Status" field="status" {...sorting} />
           <SortHeader label="Start time" field="start" {...sorting} /><SortHeader label="End time" field="end" {...sorting} />
           <SortHeader label="Elapsed" field="elapsed" {...sorting} />
@@ -98,12 +100,15 @@ export function Batches() {
 function BatchItem({ batch, downloading, onDownload }: { batch: Batch; downloading: boolean; onDownload: () => void }) {
   const [open, setOpen] = useState(false);
   return <div className="relative border-t border-slate-100">
-    <Button className="btn-small absolute top-3 right-4 z-10" icon={Download} disabled={downloading}
-      aria-label={`Download batch ${batch.Id} as Excel`} onClick={onDownload}>
-      {downloading ? 'Exporting...' : 'Download'}
-    </Button>
+    <div className="absolute top-3 right-4 z-10 flex items-start gap-2">
+      <ReportButton id={batch.Id} kind="batch" path={batch.ReportPath} />
+      <Button className="btn-small" icon={Download} disabled={downloading}
+        aria-label={`Download batch ${batch.Id} as Excel`} onClick={onDownload}>
+        {downloading ? 'Exporting...' : 'Download'}
+      </Button>
+    </div>
     <details onToggle={(event) => setOpen(event.currentTarget.open)}>
-      <summary className="grid cursor-pointer list-none grid-cols-[minmax(160px,1fr)_100px_minmax(160px,1fr)_minmax(160px,1fr)_90px] items-center gap-4 py-4 pr-36 pl-5 [&::-webkit-details-marker]:hidden">
+      <summary className="grid cursor-pointer list-none grid-cols-[minmax(160px,1fr)_100px_minmax(160px,1fr)_minmax(160px,1fr)_90px] items-center gap-4 py-4 pr-64 pl-5 [&::-webkit-details-marker]:hidden">
         <span className="flex items-center gap-2"><ChevronRight size={16} aria-hidden="true" className={`shrink-0 text-slate-400 ${open ? 'rotate-90' : ''}`} />
           <span className="text-sm font-medium text-slate-700">Batch #{batch.Id}</span><span className="text-xs text-slate-500">{batch.NumberTask} tasks</span></span>
         <span><Badge status={batch.Status} /></span>

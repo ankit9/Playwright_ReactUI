@@ -51,6 +51,10 @@ export default function ScenarioRun() {
       }}>Confirm run ({confirmation.length})</Button>
     </PageHeading>
     <div className="mb-5 flex items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-800"><ShieldCheck size={20} />Only run commands you trust. This creates a tracked batch and executes all {confirmation.length} selected scenarios, including any hidden by a filter.</div>
+    <div className="mb-5 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
+      Single and consecutive compatible Playwright scenarios use one command with <code>--project=chromium --headed --workers=1</code>.
+      Other commands run separately. Results are tracked per scenario.
+    </div>
     <div className="panel">
       <div className="toolbar"><SearchInput value={query} onChange={setQuery} placeholder="Filter selected scenarios..." /><span className="text-xs text-slate-500">{confirmation.length} scenarios will run</span></div>
       <ScenarioTree rows={reviewed} selected={new Set(confirmation.map((row) => row.Id))} query={query} readOnly />

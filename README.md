@@ -78,21 +78,32 @@ Restart FastAPI to load the JWT-authenticated runner routes.
   status/timing/output, history links, and a read-only confirmation step.
   The module dropdown filters the current search results.
   Selection persists across filters; confirmation runs the complete selection
-  (up to 1,000 scenarios). Sorting is within each group.
-- **Batches:** tracked batches, statuses, timings, expandable linked runs, and
+  (up to 1,000 scenarios). Consecutive compatible Playwright commands run
+  together with `--project=chromium --headed --workers=1`; single scenarios
+  use the same options. Other commands run separately. Results are tracked
+  per scenario. Sorting is within each group.
+- **Batches:** tracked batches with statuses, timings, expandable run tasks, and
   Excel downloads for one batch or the latest 1,000 batches. Export all is not
-  limited by the search filter. Run output expands into a full-width row.
+  limited by the search filter. Report buttons open saved Playwright HTML
+  batch reports in a new tab. The Elapsed column shows batch duration.
+  Expanded tasks show run status, timing, output, and
+  history links without individual Report buttons. Individual run reports
+  remain available on History.
 - **History:** all scenario runs or a database scenario ID filter, with
-  expandable full-width output rows.
+  expandable full-width output rows and saved HTML report links.
 - **Execution logs:** success/failure filters, search, command/output detail,
   and live output.
 
 SQL-backed screens require FastAPI's SQL Server configuration, ODBC driver,
 and existing Login, Scenarios, ScenariosRun, and ScenariosBatch tables.
+Apply the backend's `migrations/001_report_paths.sql` before using this version.
+The backend saves report folder paths in `ScenariosBatch.ReportPath` and
+`ScenariosRun.ReportPath`. Browser report links expire after 30 minutes; reopen
+them from the UI to get a new link. Preserve the generated report folders.
 Batches and History use server-side pages of 25, 50, or 100 records (25 by
 default). Scenario Run displays all matching scenarios without pagination. Their
-column headers sort by status, start time, end time, or elapsed time. Expanded
-batch runs are not paginated. Sort order and page boundaries can change as runs update.
+column headers sort by status, start time, end time, or elapsed time.
+Sort order and page boundaries can change as runs update.
 SQL failures are displayed rather than replaced with sample data. Workbooks
 use the documented scenario/command columns, reject formulas, and are limited
 to 10 MiB uploads. Consult the backend README for validation and configuration.

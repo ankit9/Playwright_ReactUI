@@ -13,6 +13,69 @@ vi.mock('../lib/api', async (importOriginal) => ({
 }));
 
 describe('batch downloads', () => {
+  it('opens batch reports and expands run tasks without individual reports', async () => {
+    const reportPath = 'playwright-reports/Run-test/html-report';
+    const replace = vi.fn();
+    const close = vi.fn();
+    vi.stubGlobal('open', vi.fn(() => ({ opener: null, location: { replace }, close })));
+    vi.mocked(api).mockImplementation(async (path) => {
+      if (path.endsWith('/report')) return { url: '/api/reports/test-ticket/index.html' };
+      if (path.startsWith('/api/scenario-batches/page?')) return {
+        batches: [{ Id: 42, NumberTask: 1, Status: 'Complete', StratTime: '2026-12-22T10:00:00', EndTime: '2026-12-22T10:01:00', ReportPath: reportPath }], total: 1,
+      };
+      return { batch: { Id: 42, runs: [
+        { Id: 90, ScenariosId: 1, Status: 'Complete', StartTime: null, EndTime: null, Outputpreview: 'Task output', ReportPath: reportPath },
+      ] } };
+    });
+    const user = userEvent.setup();
+    render(<MemoryRouter><Batches /></MemoryRouter>);
+    await user.click(await screen.findByRole('button', { name: 'Open report for batch 42' }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/api/reports/test-ticket/index.html'));
+    expect(api).toHaveBeenCalledWith('/api/scenario-batches/42/report', { method: 'POST' });
+    expect(api).not.toHaveBeenCalledWith('/api/scenario-batches/42');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sort by Elapsed' })).toBeInTheDocument();
+    expect(screen.getByText('00:01:00')).toBeInTheDocument();
+    await user.click(screen.getByText('Batch #42'));
+    expect(await screen.findByText('#90')).toBeInTheDocument();
+    expect(api).toHaveBeenCalledWith('/api/scenario-batches/42');
+    expect(screen.queryByRole('columnheader', { name: 'Report' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Open report for run 90' })).not.toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'History of scenario 1' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Toggle output of run 90' }));
+    expect(screen.getByText('Task output').closest('td')).toHaveAttribute('colspan', '7');
+    await user.click(screen.getByText('Batch #42'));
+    await waitFor(() => expect(screen.queryByText('#90')).not.toBeInTheDocument());
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('still opens individual run reports on History', async () => {
+    const replace = vi.fn();
+    vi.stubGlobal('open', vi.fn(() => ({ opener: null, location: { replace }, close: vi.fn() })));
+    vi.mocked(api).mockImplementation(async (path) => path.endsWith('/report')
+      ? { url: '/api/reports/test-ticket/index.html' }
+      : { runs: [{ Id: 90, ScenariosId: 1, Status: 'Complete', ReportPath: 'playwright-report' }], total: 1 });
+    const user = userEvent.setup();
+    render(<MemoryRouter><HistoryPage /></MemoryRouter>);
+    await user.click(await screen.findByRole('button', { name: 'Open report for run 90' }));
+    await waitFor(() => expect(replace).toHaveBeenCalledWith('/api/reports/test-ticket/index.html'));
+    expect(api).toHaveBeenCalledWith('/api/scenario-runs/90/report', { method: 'POST' });
+  });
+
+  it('shows report errors and closes the unused report tab', async () => {
+    const close = vi.fn();
+    vi.stubGlobal('open', vi.fn(() => ({ opener: null, location: { replace: vi.fn() }, close })));
+    vi.mocked(api).mockImplementation(async (path) => {
+      if (path.endsWith('/report')) throw new Error('The HTML report is no longer available on disk.');
+      return { batches: [{ Id: 42, NumberTask: 1, Status: 'Complete', ReportPath: 'playwright-report' }], total: 1 };
+    });
+    const user = userEvent.setup();
+    render(<MemoryRouter><Batches /></MemoryRouter>);
+    await user.click(await screen.findByRole('button', { name: 'Open report for batch 42' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The HTML report is no longer available on disk.');
+    expect(close).toHaveBeenCalled();
+  });
+
   it('moves back to the last page when the total shrinks', async () => {
     const onChange = vi.fn();
     const { rerender } = render(<Pagination page={3} pageSize={100} total={250} loading={false} onChange={onChange} onPageSizeChange={vi.fn()} />);
@@ -43,7 +106,7 @@ describe('batch downloads', () => {
     expect(api).not.toHaveBeenCalledWith('/api/scenario-batches/42');
   });
 
-  describe.each(['history', 'batch'] as const)('%s run output', (page) => {
+  describe('history run output', () => {
     it('shows each output in a separate full-width row and can hide it', async () => {
       const runs = [
         { Id: 91, ScenariosId: 1, Status: 'Complete', StartTime: null, EndTime: null, Outputpreview: 'First line\nSecond line' },
@@ -56,15 +119,14 @@ describe('batch downloads', () => {
         return { runs, total: runs.length };
       });
       const user = userEvent.setup();
-      render(<MemoryRouter>{page === 'batch' ? <Batches /> : <HistoryPage />}</MemoryRouter>);
-      if (page === 'batch') await user.click(await screen.findByText('Batch #42'));
+      render(<MemoryRouter><HistoryPage /></MemoryRouter>);
       const toggle = await screen.findByRole('button', { name: 'Toggle output of run 91' });
       expect(toggle).toHaveAttribute('aria-expanded', 'false');
       expect(screen.queryByRole('button', { name: 'Toggle output of run 93' })).not.toBeInTheDocument();
       await user.click(toggle);
       const output = screen.getByText('First line Second line');
       expect(output.tagName).toBe('PRE');
-      expect(output.closest('td')).toHaveAttribute('colspan', '7');
+      expect(output.closest('td')).toHaveAttribute('colspan', '8');
       expect(output.closest('tr')?.previousElementSibling).toContainElement(toggle);
       expect(toggle).toHaveAttribute('aria-expanded', 'true');
       await user.click(screen.getByRole('button', { name: 'Toggle output of run 92' }));
@@ -84,18 +146,6 @@ describe('batch downloads', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('No batches found to export.');
     await user.click(screen.getByRole('button', { name: 'Export Excel' }));
     await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
-  });
-
-  it('still expands and collapses batch details', async () => {
-    vi.mocked(api).mockImplementation(async (path) => path.startsWith('/api/scenario-batches/page?')
-      ? { batches: [{ Id: 42, NumberTask: 1, Status: 'Complete', StratTime: null, EndTime: null }], total: 1 }
-      : { batch: { Id: 42, runs: [] } });
-    const user = userEvent.setup();
-    render(<MemoryRouter><Batches /></MemoryRouter>);
-    await user.click(await screen.findByText('Batch #42'));
-    expect(await screen.findByText('No runs recorded')).toBeInTheDocument();
-    await user.click(screen.getByText('Batch #42'));
-    await waitFor(() => expect(screen.queryByText('No runs recorded')).not.toBeInTheDocument());
   });
 
   it.each(['batch', 'history'] as const)('requests the next %s page and applies sorting', async (pageType) => {

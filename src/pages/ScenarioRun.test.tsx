@@ -110,6 +110,7 @@ describe('scenario selection and confirmation', () => {
     expect(screen.queryByLabelText('Select Beta test')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Review & run (2)' }));
     expect(screen.getByText('Confirm scenario run')).toBeInTheDocument();
+    expect(screen.getByText('--project=chromium --headed --workers=1')).toBeInTheDocument();
     expect(screen.getByLabelText('Select Beta test')).toBeChecked();
     expect(screen.getByLabelText('Select Beta test')).toBeDisabled();
     expect(vi.mocked(api).mock.calls.some(([path]) => path === '/api/scenario-batches')).toBe(false);
@@ -127,6 +128,7 @@ describe('scenario selection and confirmation', () => {
     await user.click(screen.getByText('Finance', { selector: 'span' }));
     await user.click(screen.getByLabelText('Select Alpha test'));
     await user.click(screen.getByRole('button', { name: 'Review & run (1)' }));
+    expect(screen.getByText('--project=chromium --headed --workers=1')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Back to selection' }));
     expect(screen.getByLabelText('Select Alpha test')).toBeChecked();
     expect(screen.getByLabelText('Select Beta test')).not.toBeChecked();
