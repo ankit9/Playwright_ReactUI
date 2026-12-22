@@ -53,6 +53,17 @@ function setup(role: 'User' | 'Admin' = 'User') {
 }
 
 describe('scenario audit email', () => {
+  it('hides execution commands in the table but preserves them when editing', async () => {
+    const user = setup();
+    await screen.findByLabelText('Select Existing scenario');
+    expect(screen.queryByRole('columnheader', { name: 'Execution command' })).not.toBeInTheDocument();
+    expect(screen.queryByText('echo test')).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getByLabelText('Select Existing scenario')).toBeEnabled());
+    await user.click(screen.getByLabelText('Select Existing scenario'));
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('textbox', { name: 'Playwright execution command' })).toHaveValue('echo test');
+  });
+
   it('only offers adding scenarios to Excel to Admins', async () => {
     const user = setup('Admin');
     await screen.findByLabelText('Select Existing scenario');
@@ -60,10 +71,9 @@ describe('scenario audit email', () => {
     expect(screen.getByRole('button', { name: 'Add to Excel' })).toBeEnabled();
   });
 
-  it('shows the signed-in email without a name textbox and uses it for additions and edits', async () => {
+  it('uses the signed-in email without a name textbox for additions and edits', async () => {
     const user = setup();
     expect(screen.queryByRole('button', { name: 'Add to Excel' })).not.toBeInTheDocument();
-    expect(screen.getByText(email)).toBeInTheDocument();
     expect(screen.queryByPlaceholderText('Enter your name')).not.toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Email' })).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add scenario' })).toBeEnabled());

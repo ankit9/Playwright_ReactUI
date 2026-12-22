@@ -76,6 +76,7 @@ Restart FastAPI to load the JWT-authenticated runner routes.
   workbook upload, and import selected scenarios into the Excel table.
 - **Scenario Run:** expandable Priority > Module > Scenario selection, latest
   status/timing/output, history links, and a read-only confirmation step.
+  The module dropdown filters the current search results.
   Selection persists across filters; confirmation runs the complete selection
   (up to 1,000 scenarios). Sorting is within each group.
 - **Batches:** tracked batches, statuses, timings, expandable linked runs, and

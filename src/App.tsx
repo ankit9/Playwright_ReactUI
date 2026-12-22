@@ -74,13 +74,6 @@ export default function App() {
           <span className="hidden text-sm text-slate-400 sm:inline">Workspace</span><ChevronRight size={14} className="hidden text-slate-300 sm:block" />
           <span className="text-sm font-medium text-slate-700">{current}</span>
         </div>
-        <div className="flex items-center gap-4">
-          <span className={`flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-medium ${connected ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700'}`}>
-            <span className={`size-1.5 rounded-full ${connected ? 'bg-emerald-500' : 'bg-amber-500'}`} />
-            {connected ? 'Backend connected' : 'Backend disconnected'}
-          </span>
-          <div className="hidden border-l border-slate-200 pl-4 text-xs text-slate-500 md:block">Local environment</div>
-        </div>
       </header>
       <main id="main-content" className="mx-auto max-w-[1600px] px-5 py-8 sm:px-9">
         <ErrorBanner message={error} onDismiss={() => setError('')} />

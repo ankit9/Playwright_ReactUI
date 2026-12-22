@@ -42,6 +42,66 @@ function setup(library: Scenario[] = scenarios) {
 }
 
 describe('scenario selection and confirmation', () => {
+  it('filters by distinct modules and preserves selections outside the filter', async () => {
+    const user = setup([
+      scenarios[0],
+      { ...scenarios[1], Module: 'Sales' },
+      { ...scenarios[0], Id: 3, Priority: 'Low', ScenarioName: 'Gamma test', ScenarioId: 'SC-3' },
+    ]);
+    await waitFor(() => expect(screen.getByLabelText('Select all visible scenarios')).toBeEnabled());
+    const filter = screen.getByRole('combobox', { name: 'Filter by module' });
+    expect(screen.getAllByRole('option', { name: 'Finance' })).toHaveLength(1);
+    await user.selectOptions(filter, 'module:Finance');
+    expect(screen.getByLabelText('Select Alpha test')).toBeVisible();
+    expect(screen.getByLabelText('Select Gamma test')).toBeVisible();
+    expect(screen.queryByLabelText('Select Beta test')).not.toBeInTheDocument();
+    await user.click(screen.getByLabelText('Select all visible scenarios'));
+    expect(screen.getByRole('button', { name: 'Review & run (2)' })).toBeEnabled();
+    await user.click(screen.getByText('High', { selector: 'span' }));
+    expect(screen.getByLabelText('Select Alpha test')).not.toBeVisible();
+    await user.selectOptions(filter, 'module:Sales');
+    expect(screen.getByLabelText('Select Beta test')).toBeVisible();
+    expect(screen.getByLabelText('Select all visible scenarios')).not.toBeChecked();
+    await user.click(screen.getByLabelText('Select all visible scenarios'));
+    await user.selectOptions(filter, '');
+    expect(screen.getByLabelText('Select Alpha test')).toBeChecked();
+    expect(screen.getByLabelText('Select Beta test')).toBeChecked();
+    expect(screen.getByLabelText('Select Gamma test')).toBeChecked();
+    expect(screen.getByRole('button', { name: 'Review & run (3)' })).toBeEnabled();
+  });
+
+  it('combines the module filter with search without losing the selected filter', async () => {
+    const user = setup([scenarios[0], { ...scenarios[1], Module: 'Sales' }]);
+    await waitFor(() => expect(screen.getByLabelText('Select all visible scenarios')).toBeEnabled());
+    const filter = screen.getByRole('combobox', { name: 'Filter by module' });
+    await user.selectOptions(filter, 'module:Sales');
+    await user.type(screen.getByRole('searchbox'), 'Alpha');
+    await waitFor(() => expect(screen.getByText('No scenarios to display')).toBeInTheDocument());
+    expect(filter).toHaveValue('module:Sales');
+    await user.selectOptions(filter, '');
+    expect(screen.getByLabelText('Select Alpha test')).toBeInTheDocument();
+    expect(screen.queryByLabelText('Select Beta test')).not.toBeInTheDocument();
+  });
+
+  it('starts with collapsed groups and lets users expand and select scenarios', async () => {
+    const user = setup();
+    const priority = await screen.findByText('High');
+    const module = screen.getByText('Finance', { selector: 'span' });
+    const scenario = screen.getByLabelText('Select Alpha test');
+    expect(priority.closest('details')).not.toHaveAttribute('open');
+    expect(module.closest('details')).not.toHaveAttribute('open');
+    expect(scenario).not.toBeVisible();
+    await user.click(priority);
+    expect(module).toBeVisible();
+    expect(scenario).not.toBeVisible();
+    await user.click(module);
+    expect(scenario).toBeVisible();
+    await waitFor(() => expect(scenario).toBeEnabled());
+    await user.click(scenario);
+    expect(scenario).toBeChecked();
+    expect(scenario).toBeVisible();
+  });
+
   it('preserves hidden selections and submits the complete reviewed set only on confirmation', async () => {
     const user = setup();
     await waitFor(() => expect(screen.getByLabelText('Select Alpha test')).toBeEnabled());
@@ -63,6 +123,8 @@ describe('scenario selection and confirmation', () => {
   it('returns from review without running and preserves selected scenarios', async () => {
     const user = setup();
     await waitFor(() => expect(screen.getByLabelText('Select Alpha test')).toBeEnabled());
+    await user.click(screen.getByText('High'));
+    await user.click(screen.getByText('Finance', { selector: 'span' }));
     await user.click(screen.getByLabelText('Select Alpha test'));
     await user.click(screen.getByRole('button', { name: 'Review & run (1)' }));
     await user.click(screen.getByRole('button', { name: 'Back to selection' }));

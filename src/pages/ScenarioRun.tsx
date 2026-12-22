@@ -10,6 +10,7 @@ export default function ScenarioRun() {
   const { disabled, busy, action } = useRunner();
   const [selected, setSelected] = useState(new Map<number, Scenario>());
   const [query, setQuery] = useState('');
+  const [moduleFilter, setModuleFilter] = useState<string | null>(null);
   const [sort, setSort] = useState<SortField>('id');
   const [direction, setDirection] = useState<SortDirection>('asc');
   const [selectionError, setSelectionError] = useState('');
@@ -17,9 +18,11 @@ export default function ScenarioRun() {
   const params = new URLSearchParams({ unpaged: 'true', sort, direction, search: confirmation ? '' : query });
   const library = useResource<ScenarioRunPage>(`/api/scenario-run-list?${params}`);
   const rows = library.data?.scenarios || [];
+  const modules = [...new Set([...rows.map((row) => row.Module || '(none)'), ...(moduleFilter === null ? [] : [moduleFilter])])].sort((a, b) => a.localeCompare(b));
+  const visibleRows = moduleFilter === null ? rows : rows.filter((row) => (row.Module || '(none)') === moduleFilter);
   const selectedRows = [...selected.values()];
   const selectedIds = new Set(selected.keys());
-  const visibleCount = rows.filter((row) => selected.has(row.Id)).length;
+  const visibleCount = visibleRows.filter((row) => selected.has(row.Id)).length;
   const blocked = disabled || library.loading || !!library.error;
   const sorting = { sort, direction, onChange: (field: SortField, order: SortDirection) => { setSort(field); setDirection(order); } };
 
@@ -64,20 +67,27 @@ export default function ScenarioRun() {
     <ErrorBanner message={selectionError} onDismiss={() => setSelectionError('')} />
     <div className="panel">
       <div className="toolbar">
+        <div className="flex flex-wrap items-center gap-3">
+          <select aria-label="Filter by module" className="input w-auto" value={moduleFilter === null ? '' : `module:${moduleFilter}`}
+            onChange={(event) => setModuleFilter(event.target.value ? event.target.value.slice(7) : null)}>
+            <option value="">All modules</option>
+            {modules.map((module) => <option key={module} value={`module:${module}`}>{module}</option>)}
+          </select>
+          <span className="text-xs text-slate-500">{selectedRows.length} selected</span>
+        </div>
         <SearchInput value={query} maxLength={200} onChange={setQuery} />
-        <span className="text-xs text-slate-500">{selectedRows.length} selected</span>
       </div>
       <div className="flex items-center gap-3 border-b border-slate-100 px-5 py-3">
-        <Checkbox aria-label="Select all visible scenarios" disabled={blocked} checked={!!rows.length && visibleCount === rows.length} indeterminate={visibleCount > 0 && visibleCount < rows.length} onChange={(event) => toggle(rows, event.target.checked)} />
+        <Checkbox aria-label="Select all visible scenarios" disabled={blocked} checked={!!visibleRows.length && visibleCount === visibleRows.length} indeterminate={visibleCount > 0 && visibleCount < visibleRows.length} onChange={(event) => toggle(visibleRows, event.target.checked)} />
         <span className="text-xs text-slate-500">Select visible scenarios</span><span className="ml-auto text-[10px] text-slate-400">Priority / Module / Scenario</span>
       </div>
-      <div className="overflow-x-auto"><div className="min-w-[900px]">
-        <div className="grid grid-cols-[minmax(190px,1fr)_100px_minmax(160px,1fr)_minmax(160px,1fr)_90px_24px] gap-3 bg-slate-50/70 py-3 pr-5 pl-10 text-[10px] font-medium text-slate-400 uppercase">
-          <span>Scenario</span><SortHeader label="Status" field="status" {...sorting} />
+      <div className="overflow-x-auto"><div className="min-w-[980px]">
+        <div className="scenario-run-grid bg-slate-50/70 px-5 py-3 text-[10px] font-medium text-slate-400 uppercase">
+          <span className="pl-[6.625rem]">Scenario</span><SortHeader label="Status" field="status" {...sorting} />
           <SortHeader label="Start time" field="start" {...sorting} /><SortHeader label="End time" field="end" {...sorting} />
           <SortHeader label="Elapsed" field="elapsed" {...sorting} /><span>History</span>
         </div>
-        {library.loading && !library.data ? <p className="p-8 text-sm text-slate-400">Loading scenario library...</p> : <ScenarioTree rows={rows} selected={selectedIds} onToggle={toggle} runs={library.data?.runs} disabled={blocked} query={rows.length ? '' : query} />}
+        {library.loading && !library.data ? <p className="p-8 text-sm text-slate-400">Loading scenario library...</p> : <ScenarioTree key={moduleFilter === null ? 'all' : `module:${moduleFilter}`} rows={visibleRows} selected={selectedIds} onToggle={toggle} runs={library.data?.runs} disabled={blocked} query={visibleRows.length ? '' : query || (moduleFilter === null ? '' : moduleFilter)} expandGroups={moduleFilter !== null} />}
       </div></div>
     </div>
   </>;
